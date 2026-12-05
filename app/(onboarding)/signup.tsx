@@ -108,7 +108,6 @@ export default function SignUp() {
     email: "",
     password: "",
     phoneNumber: "",
-    address: "",
     position: "",
     height: "",
     dateOfBirth: "",
@@ -123,11 +122,18 @@ export default function SignUp() {
     password: Yup.string()
       .required("Required")
       .matches(/^.*(?=.{6,})/, "Minimum 6 characters"),
-    phoneNumber: Yup.string().required("Required"),
-    address: Yup.string().required("Required"),
+    // Optional: phone number and date of birth.
+    phoneNumber: Yup.string()
+      .trim()
+      .test(
+        "ng-phone",
+        "Enter a valid Nigerian phone number",
+        (v) =>
+          !v || /^(\+?234|0)?[789][01]\d{8}$/.test(v.replace(/[\s-]/g, "")),
+      ),
     position: Yup.string().required("Required"),
     height: Yup.number().typeError("Must be a number").required("Required"),
-    dateOfBirth: Yup.string().required("Required"),
+    dateOfBirth: Yup.string(),
   });
 
   const handleSubmit = async (values: typeof initialValues) => {
@@ -148,9 +154,14 @@ export default function SignUp() {
       return;
     }
     setLoading(true);
+    // Leave out optional fields the player skipped: the server checks any
+    // phoneNumber / dateOfBirth it receives, so "" would be rejected.
+    const phoneNumber = values.phoneNumber.replace(/[\s-]/g, "");
     dispatch(
       register({
         ...values,
+        phoneNumber: phoneNumber || undefined,
+        dateOfBirth: values.dateOfBirth || undefined,
         isOwner,
         location: { type: "Point", coordinates },
         height: Number(values.height),
@@ -365,7 +376,7 @@ export default function SignUp() {
                     </View>
                   </View>
                   <InputField
-                    label="Date of Birth"
+                    label="Date of Birth (optional)"
                     selectPicker
                     placeholder="Select date of birth"
                     value={values.dateOfBirth}
@@ -388,18 +399,9 @@ export default function SignUp() {
                   />
                 </SectionCard>
 
-                {/* Location */}
+                {/* Location: map coordinates only (to find nearby sessions).
+                    No street address is asked for at sign-up. */}
                 <SectionCard title="Location">
-                  <InputField
-                    label="Address"
-                    placeholder="No 11, Trinity Estate, Awoyaya"
-                    value={values.address}
-                    onChangeText={handleChange("address")}
-                    onBlur={handleBlur("address")}
-                    errorMessage={
-                      touched.address && errors.address ? errors.address : ""
-                    }
-                  />
                   <GeolocationComponent
                     setCoordinates={setCoordinates}
                     label="Detect Location"
@@ -421,7 +423,7 @@ export default function SignUp() {
                     }
                   />
                   <InputField
-                    label="Phone Number"
+                    label="Phone Number (optional)"
                     placeholder="0806774****"
                     keyboardType="phone-pad"
                     value={values.phoneNumber}
