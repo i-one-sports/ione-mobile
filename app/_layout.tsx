@@ -36,6 +36,10 @@ import {
   DefaultTheme,
   ThemeProvider,
 } from "@react-navigation/native";
+import { Poppins_400Regular } from "@expo-google-fonts/poppins/400Regular";
+import { Poppins_500Medium } from "@expo-google-fonts/poppins/500Medium";
+import { Poppins_600SemiBold } from "@expo-google-fonts/poppins/600SemiBold";
+import { Poppins_700Bold } from "@expo-google-fonts/poppins/700Bold";
 import { useFonts } from "expo-font";
 import * as Linking from "expo-linking";
 import { Stack, useRouter } from "expo-router";
@@ -324,6 +328,14 @@ function AppNavigator() {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="(onboarding)" />
+        <Stack.Screen
+          name="owner/tournament-booking/[bookingId]"
+          options={{
+            presentation: "transparentModal",
+            animation: "fade",
+            contentStyle: { backgroundColor: "transparent" },
+          }}
+        />
         {/* <Stack.Screen name="admin" />
       <Stack.Screen name="joinsession" />
       <Stack.Screen name="sessions" />
@@ -349,6 +361,10 @@ function AppNavigator() {
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const [loaded] = useFonts({
+    Poppins_400Regular,
+    Poppins_500Medium,
+    Poppins_600SemiBold,
+    Poppins_700Bold,
     SpaceMono: require("../assets/fonts/SpaceMono-Regular.ttf"),
   });
 
