@@ -50,6 +50,15 @@ function AdminAppNavigator() {
       />
 
       <Stack.Screen
+        name="tournament-settings"
+        options={{ title: "Tournament Settings", headerShown: false }}
+      />
+      <Stack.Screen
+        name="tournament-requests"
+        options={{ title: "Tournament Requests", headerShown: false }}
+      />
+
+      <Stack.Screen
         name="pitchcondition"
         options={{
           title: "Pitch Condition",

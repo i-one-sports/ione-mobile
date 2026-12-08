@@ -1,344 +1,292 @@
-import { getTournamentsByLocation } from "@/api/tournamentThunk";
-import { nearByLocation } from "@/api/sessions";
-import { useAppDispatch, useAppSelector } from "@/redux/store";
-import LocationIcon from "@/assets/svg/LocationIcon";
-import SafeAreaScreen from "@/components/SafeAreaScreen";
-import { ThemedText } from "@/components/ThemedText";
-import { router } from "expo-router";
-import React, { useMemo, useEffect, useState, useCallback } from "react";
-import ChevronRight from "@/assets/svg/ChevronRight";
-import { Ionicons } from "@expo/vector-icons";
-import { TournamentsHeader } from "@/components/tournaments/tournaments-header";
-import { TournamentSkeletonCard } from "@/components/tournaments/tournament-skeleton-card";
+import React, { useCallback, useEffect, useState } from "react";
 import {
-  Image,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  useColorScheme,
+  ActivityIndicator,
   RefreshControl,
+  ScrollView,
+  TextInput,
+  TouchableOpacity,
   View,
 } from "react-native";
-import CustomDatePicker from "@/components/modals/CustomDatePicker";
-import { DateStrip } from "@/components/sessions/DateStrip";
+import { router, useFocusEffect } from "expo-router";
+import { Feather } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Outline, T } from "@/components/tournaments/ui";
+import TournamentCard from "@/components/tournaments/TournamentCard";
+import { ThemedText } from "@/components/ThemedText";
+import { TournamentFormat } from "@/components/typings/tournament";
+import {
+  fetchMyTournamentRefereeing,
+  fetchMyTournaments,
+  fetchTournaments,
+} from "@/api/tournamentsThunk";
+import { useAppDispatch, useAppSelector } from "@/redux/store";
+import { px, useTournamentColors } from "@/constants/tournamentTheme";
+import { formatLabel } from "@/utils/tournament";
 
-type DateItem = {
-  id: number;
-  dateNumber: string;
-  dayName: string;
-  isToday: boolean;
-};
+// "MINE": tournaments I organise, drafts and ones waiting for pitch owners
+// included (the public list only has open, running and finished ones).
+type Filter = TournamentFormat | "MINE" | null;
+const FILTERS: Filter[] = [null, "KNOCKOUT", "LEAGUE", "GROUPS_KNOCKOUT"];
 
-export default function TournamentScreen({ title = "Tournaments" }) {
-  const [dates, setDates] = useState<DateItem[]>([]);
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-  const [isCalendarVisible, setCalendarVisible] = useState(false);
-  const [calendarDate, setCalendarDate] = useState(new Date());
+// T01 · Tournaments
+export default function Tournaments() {
+  const c = useTournamentColors();
+  const { top, bottom } = useSafeAreaInsets();
+  const dispatch = useAppDispatch();
+  const { isAuthenticated } = useAppSelector((s) => s.auth);
+  const {
+    list: publicList,
+    loadingList,
+    errorList,
+    listPagination,
+    mine,
+    loadingMine,
+    errorMine,
+    myRefereeing,
+  } = useAppSelector((s) => s.tournaments);
+  const me = useAppSelector((s) => s.auth.user?._id);
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<Filter>(null);
+  const showMine = filter === "MINE";
+  const format = showMine ? null : filter;
   const [refreshing, setRefreshing] = useState(false);
 
-  const colorScheme = useColorScheme();
-  const isDark = colorScheme === "dark";
+  const load = useCallback(
+    (page = 1) =>
+      showMine
+        ? dispatch(fetchMyTournaments())
+        : dispatch(
+            fetchTournaments({
+              ...(format && { format }),
+              ...(q.trim() && { q: q.trim() }),
+              page,
+            }),
+          ),
+    [dispatch, format, q, showMine],
+  );
 
-  const dispatch = useAppDispatch();
-  const { user, isAuthenticated } = useAppSelector((state) => state.auth);
-  // Guests browse tournaments at pitches around Home's location (or Lagos).
-  const isGuest = !isAuthenticated;
-  const guest = useAppSelector((state) => state.guest);
-  const { pitches } = useAppSelector((state) => state.sessions);
-  const {
-    tournamentsByLocation,
-    loadingTournamentsByLocation,
-    errorTournamentsByLocation,
-  } = useAppSelector((state) => state.tournament);
-
-  const screenBg = isDark ? "#000" : "#FAFAFA";
-  const mutedText = isDark ? "#555" : "#999";
-  const primaryText = isDark ? "#FFF" : "#111";
-
+  // Search as they type, after a short pause (Mine is searched here).
+  const searchKey = showMine ? "" : q;
   useEffect(() => {
-    if (isGuest) {
-      dispatch(nearByLocation({ lat: guest.lat, lng: guest.lng }));
-      return;
-    }
-    if (!user?.location?.coordinates) return;
+    const timer = setTimeout(() => load(), searchKey ? 350 : 0);
+    return () => clearTimeout(timer);
+  }, [load, searchKey]);
 
-    dispatch(nearByLocation({ lat: 6.45306, lng: 3.42158 }));
-  }, [dispatch, user?.location?.coordinates, isGuest, guest.lat, guest.lng]);
+  // Referee invites waiting for an answer, and pitches I referee.
+  useFocusEffect(
+    useCallback(() => {
+      if (isAuthenticated) dispatch(fetchMyTournamentRefereeing());
+    }, [dispatch, isAuthenticated]),
+  );
+  const invites = myRefereeing.filter(
+    (r) =>
+      r.status === "INVITED" &&
+      r.mode === "OWN_PHONE" &&
+      (typeof r.user === "string" ? r.user : r.user?._id) === me,
+  ).length;
+  const refereeing = myRefereeing.filter((r) => r.status === "ACCEPTED").length;
 
-  useEffect(() => {
-    if (!pitches?.length) return;
+  const needle = q.trim().toLowerCase();
+  const list = showMine
+    ? mine.filter(
+        (t) =>
+          !needle ||
+          [t.name, ...t.pitches.map((p) => p.name)].some((x) =>
+            x.toLowerCase().includes(needle),
+          ),
+      )
+    : publicList;
+  const loading = showMine ? loadingMine : loadingList;
+  const error = showMine ? errorMine : errorList;
 
-    const tournamentPitches = pitches.filter(
-      (pitch) => pitch?.tournament === true,
-    );
-
-    tournamentPitches.forEach((pitch) => {
-      if (!pitch._id) return;
-
-      dispatch(getTournamentsByLocation(pitch._id));
-    });
-  }, [dispatch, pitches]);
-
-  const handleRefresh = useCallback(async () => {
-    if (!isGuest && !user?.location?.coordinates) return;
+  const refresh = async () => {
     setRefreshing(true);
-    try {
-      const result = await dispatch(
-        nearByLocation(
-          isGuest
-            ? { lat: guest.lat, lng: guest.lng }
-            : { lat: 6.45306, lng: 3.42158 },
-        ),
-      ).unwrap();
-
-      const tournamentPitches = (result ?? []).filter(
-        (pitch) => pitch?.tournament === true && pitch?._id,
-      );
-
-      await Promise.all(
-        tournamentPitches.map((pitch) =>
-          dispatch(getTournamentsByLocation(pitch._id)).unwrap(),
-        ),
-      );
-    } catch (error) {
-      console.error("Failed to refresh tournaments:", error);
-    } finally {
-      setRefreshing(false);
-    }
-  }, [dispatch, user, isGuest, guest.lat, guest.lng]);
-
-  useEffect(() => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    setDates(
-      Array.from({ length: 30 }, (_, i) => {
-        const d = new Date(today);
-        d.setDate(d.getDate() + i);
-        return {
-          id: d.getTime(),
-          dateNumber: `${d.getDate()}`,
-          dayName: d.toLocaleDateString("en-US", { weekday: "short" }),
-          isToday: i === 0,
-        };
-      }),
-    );
-  }, []);
-
-  const getInitials = (name: string) =>
-    name
-      .split(" ")
-      .map((word) => word[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase();
-
-  const handleDatePress = (item: DateItem) => {
-    const d = new Date(item.id);
-    setSelectedDate((prev) => (prev?.getTime() === item.id ? null : d));
+    await load();
+    setRefreshing(false);
   };
-
-  const handleNewTournament = () => {
-    router.push({
-      pathname: "/",
-      params: { locationId: "" },
-    });
-  };
-
-  const showSkeletons = loadingTournamentsByLocation || refreshing;
+  const more =
+    !showMine &&
+    !!listPagination &&
+    listPagination.page * listPagination.limit < listPagination.total;
 
   return (
-    <SafeAreaScreen style={{ backgroundColor: screenBg }}>
-      <TournamentsHeader
-        title={title}
-        isDark={isDark}
-        onCalendarPress={() => setCalendarVisible(true)}
-        onNewTournament={handleNewTournament}
+    <ScrollView
+      style={{ flex: 1, backgroundColor: c.bg }}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={refresh}
+          tintColor={c.g}
+          colors={[c.g]}
+        />
+      }
+      onScroll={({ nativeEvent: e }) => {
+        const nearEnd =
+          e.layoutMeasurement.height + e.contentOffset.y >
+          e.contentSize.height - 400;
+        if (nearEnd && more && !loadingList)
+          load((listPagination?.page ?? 1) + 1);
+      }}
+      scrollEventThrottle={200}
+      contentContainerStyle={{
+        paddingTop: top + px(10),
+        paddingHorizontal: px(48),
+        paddingBottom: bottom + px(160),
+      }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <ThemedText
+          style={{ fontSize: 22, fontWeight: "800", letterSpacing: -0.5 }}
+        >
+          Tournaments
+        </ThemedText>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: px(14),
+            backgroundColor: c.mintTag,
+            borderRadius: 99,
+            paddingHorizontal: px(24),
+            paddingVertical: px(8),
+          }}
+        >
+          <Feather name="map-pin" size={px(28)} color={c.gDeep} />
+          <T s={26} w="600" c={c.gDeep}>
+            Lagos
+          </T>
+        </View>
+      </View>
+
+      {isAuthenticated && (invites > 0 || refereeing > 0) && (
+        <TouchableOpacity
+          onPress={() => router.push("/tournaments/refereeing")}
+          accessibilityRole="button"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: px(20),
+            marginTop: px(30),
+            backgroundColor: invites ? c.amberBg : c.banner,
+            borderLeftWidth: px(9),
+            borderLeftColor: invites ? c.amber : c.bannerLine,
+            borderRadius: px(16),
+            paddingHorizontal: px(28),
+            paddingVertical: px(22),
+          }}
+        >
+          <Feather name="flag" size={px(34)} color={c.ink} />
+          <T s={27} w="600" style={{ flex: 1 }}>
+            {invites
+              ? `${invites} referee ${invites === 1 ? "invite" : "invites"} to answer`
+              : `You're refereeing ${refereeing} ${refereeing === 1 ? "pitch" : "pitches"}`}
+          </T>
+          <Feather name="chevron-right" size={px(36)} color={c.ink} />
+        </TouchableOpacity>
+      )}
+
+      <TextInput
+        value={q}
+        onChangeText={setQ}
+        placeholder="Search tournaments or pitches"
+        placeholderTextColor={c.sub + "A0"}
+        style={{
+          height: px(102),
+          marginTop: px(36),
+          borderWidth: px(3),
+          borderColor: c.line,
+          borderRadius: px(20),
+          paddingHorizontal: px(30),
+          color: c.ink,
+          fontSize: px(29),
+        }}
       />
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 60 }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            tintColor="#00FF94"
-            colors={["#00FF94"]}
-          />
-        }
+      <View
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          gap: px(18),
+          marginVertical: px(28),
+        }}
       >
-        <CustomDatePicker
-          date={calendarDate}
-          isVisible={isCalendarVisible}
-          onClose={() => setCalendarVisible(false)}
-          onChange={(d) => {
-            setCalendarDate(d);
-            setSelectedDate(d);
-          }}
-        />
+        {[...FILTERS, ...(isAuthenticated ? (["MINE"] as const) : [])].map(
+          (f) => {
+            const on = f === filter;
+            return (
+              <TouchableOpacity
+                key={f ?? "all"}
+                onPress={() => setFilter(f)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                style={{
+                  backgroundColor: on ? c.g : c.chip,
+                  borderRadius: px(12),
+                  paddingHorizontal: px(21),
+                  paddingVertical: px(9),
+                }}
+              >
+                <T s={27} w="600" c={on ? c.onG : c.ink}>
+                  {f === "MINE" ? "Mine" : f ? formatLabel[f] : "All"}
+                </T>
+              </TouchableOpacity>
+            );
+          },
+        )}
+      </View>
 
-        <View style={{ marginBottom: 20 }}>
-          <DateStrip
-            dates={dates}
-            selectedDate={selectedDate}
-            onDatePress={handleDatePress}
-            isDark={isDark}
+      <View style={{ gap: px(27) }}>
+        {list.map((t) => (
+          <TournamentCard
+            key={t._id}
+            tournament={t}
+            showStatus={showMine}
+            onPress={() => router.push(`/tournaments/${t._id}`)}
           />
-        </View>
-
-        <View className="mt-[18px] w-full px-[32px]">
-          <TouchableOpacity className="mb-[18px] flex w-full flex-row items-center justify-between rounded-[5px] border border-[#7D7D7D] px-[21px] py-[15px]">
-            <Text className="text-base text-[#696969]">Search location</Text>
-            <View className="h-7 w-7 items-center justify-center rounded-full bg-[#00FF94]">
-              <LocationIcon />
-            </View>
-          </TouchableOpacity>
-
-          <View style={{ paddingHorizontal: 20 }}>
-            {showSkeletons ? (
-              // Loading state
-              [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-                <TournamentSkeletonCard key={n} isDark={isDark} />
-              ))
-            ) : errorTournamentsByLocation ? (
-              // Error state
-              <View
-                style={{
-                  alignItems: "center",
-                  paddingVertical: 60,
-                }}
-              >
-                <Ionicons name="wifi-outline" size={40} color={mutedText} />
-
-                <Text
-                  style={{
-                    color: mutedText,
-                    marginTop: 12,
-                    fontSize: 14,
-                    textAlign: "center",
-                  }}
-                >
-                  {errorTournamentsByLocation}
-                </Text>
-
-                <TouchableOpacity
-                  onPress={() => {
-                    if (pitches?.length) {
-                      pitches
-                        .filter(
-                          (pitch) => pitch?.tournament === true && pitch._id,
-                        )
-                        .forEach((pitch) => {
-                          dispatch(getTournamentsByLocation(pitch._id));
-                        });
-                    }
-                  }}
-                  style={{
-                    marginTop: 16,
-                    backgroundColor: "#00FF94",
-                    borderRadius: 10,
-                    paddingHorizontal: 20,
-                    paddingVertical: 10,
-                  }}
-                >
-                  <Text style={{ fontWeight: "700", fontSize: 13 }}>Retry</Text>
-                </TouchableOpacity>
-              </View>
-            ) : tournamentsByLocation?.length === 0 ? (
-              // Empty state
-              <View
-                style={{
-                  alignItems: "center",
-                  paddingVertical: 60,
-                }}
-              >
-                <Ionicons name="trophy-outline" size={40} color={mutedText} />
-
-                <Text
-                  style={{
-                    color: mutedText,
-                    marginTop: 12,
-                    fontSize: 14,
-                    textAlign: "center",
-                  }}
-                >
-                  No tournaments found nearby.
-                </Text>
-              </View>
-            ) : (
-              // Success state
-              <View style={{ gap: 12 }}>
-                {tournamentsByLocation?.map((tournament) => (
-                  <TouchableOpacity
-                    key={tournament._id}
-                    className="flex-row items-center justify-between border-b border-[#DFDFDF] px-[16px] py-[14px]"
-                    onPress={() =>
-                      router.push({
-                        pathname: "/tournamentdetail",
-                        params: {
-                          tournamentId: tournament._id,
-                        },
-                      })
-                    }
-                  >
-                    <View className="flex-row items-center gap-3">
-                      {/* Tournament initials */}
-                      <View className="h-[40px] w-[40px] items-center justify-center">
-                        <View className="relative h-full w-full">
-                          <Image
-                            source={require("@/assets/images/activepolygon.png")}
-                            resizeMode="contain"
-                            className="h-full w-full"
-                          />
-
-                          <View className="absolute inset-0 items-center justify-center">
-                            <ThemedText className="text-sm">
-                              {getInitials(tournament.name)}
-                            </ThemedText>
-                          </View>
-                        </View>
-                      </View>
-
-                      {/* Tournament name */}
-                      <View>
-                        <ThemedText className="text-lg font-semibold">
-                          {tournament.name}
-                        </ThemedText>
-
-                        <Text
-                          className="mt-1 text-xs"
-                          style={{ color: mutedText }}
-                        >
-                          {tournament.status
-                            ? tournament.status.charAt(0).toUpperCase() +
-                              tournament.status.slice(1)
-                            : "Tournament"}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* Navigate to tournament details */}
-                    <View className="flex-row items-center">
-                      <View
-                        className="mr-2 h-12 w-[1.5px]"
-                        style={{
-                          backgroundColor: isDark ? "#333" : "#DFDFDF",
-                        }}
-                      />
-
-                      <ChevronRight
-                        width={24}
-                        height={24}
-                        color={isDark ? "#CCC" : "#DFDFDF"}
-                      />
-                    </View>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
+        ))}
+        {loading && !refreshing && (
+          <ActivityIndicator color={c.g} style={{ marginVertical: px(40) }} />
+        )}
+        {!list.length && !loading && (
+          <View style={{ alignItems: "center", paddingVertical: px(90) }}>
+            <T s={32} w="600">
+              {error
+                ? "Couldn't load tournaments"
+                : showMine
+                  ? "You haven't created one yet"
+                  : "No tournaments found"}
+            </T>
+            <T
+              s={26}
+              c={error ? c.gDeep : c.sub}
+              onPress={error ? () => load() : undefined}
+            >
+              {error
+                ? "Tap to try again"
+                : isAuthenticated
+                  ? "Try another search, or create one."
+                  : "Try another search."}
+            </T>
           </View>
-        </View>
-      </ScrollView>
-    </SafeAreaScreen>
+        )}
+      </View>
+
+      {isAuthenticated && (
+        <Outline
+          title="Create New Tournament"
+          onPress={() => router.push("/tournaments/create/basics")}
+          icon={<Feather name="plus" size={px(40)} color={c.gDeep} />}
+          style={{ marginTop: px(36) }}
+        />
+      )}
+    </ScrollView>
   );
 }

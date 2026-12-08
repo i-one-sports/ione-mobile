@@ -18,6 +18,8 @@ import {
   updatePitchPhoto,
   getOwnerMonthlyPasses,
   updateMonthlyPassSales,
+  updatePitchCity,
+  updateTournamentPricing,
 } from "@/api/ownerDashboardThunk";
 import { logOut } from "@/api/authThunks";
 import {
@@ -381,6 +383,15 @@ export const ownerDashboardSlice = createSlice({
       state.loadingPricingOptionData = false;
       state.errorPricingOptionData =
         action.error.message || "Failed to update pricing options";
+    });
+
+    // tournament settings: keep the pitch in sync so the screen shows it
+    builder.addCase(updatePitchCity.fulfilled, (state, { payload }) => {
+      if (state.location) state.location.city = payload.city ?? undefined;
+    });
+    builder.addCase(updateTournamentPricing.fulfilled, (state, { payload }) => {
+      if (state.location)
+        state.location.tournamentHirePerHour = payload.tournamentHirePerHour;
     });
 
     // owner monthly passes (active count + pass income)

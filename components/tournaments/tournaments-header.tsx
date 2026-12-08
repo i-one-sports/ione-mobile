@@ -6,8 +6,9 @@ import { ThemedText } from "@/components/ThemedText";
 interface Props {
   title: string;
   isDark: boolean;
-  onCalendarPress: () => void;
-  onNewTournament: () => void;
+  /** Each button shows only when its handler is given. */
+  onCalendarPress?: () => void;
+  onNewTournament?: () => void;
 }
 
 export function TournamentsHeader({
@@ -34,41 +35,45 @@ export function TournamentsHeader({
       </ThemedText>
 
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <TouchableOpacity
-          onPress={onCalendarPress}
-          style={{
-            width: 38,
-            height: 38,
-            borderRadius: 10,
-            backgroundColor: isDark ? "#1A1A1A" : "#F0F0F0",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Ionicons
-            name="calendar-outline"
-            size={18}
-            color={isDark ? "#CCC" : "#444"}
-          />
-        </TouchableOpacity>
+        {onCalendarPress && (
+          <TouchableOpacity
+            onPress={onCalendarPress}
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 10,
+              backgroundColor: isDark ? "#1A1A1A" : "#F0F0F0",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Ionicons
+              name="calendar-outline"
+              size={18}
+              color={isDark ? "#CCC" : "#444"}
+            />
+          </TouchableOpacity>
+        )}
 
-        <TouchableOpacity
-          onPress={onNewTournament}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            backgroundColor: "#00FF94",
-            borderRadius: 10,
-            paddingHorizontal: 14,
-            paddingVertical: 9,
-          }}
-        >
-          <Ionicons name="add" size={16} color="#fff" />
-          <Text style={{ fontSize: 13, fontWeight: "700", color: "#fff" }}>
-            Create Tournament
-          </Text>
-        </TouchableOpacity>
+        {onNewTournament && (
+          <TouchableOpacity
+            onPress={onNewTournament}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              backgroundColor: "#00FF94",
+              borderRadius: 10,
+              paddingHorizontal: 14,
+              paddingVertical: 9,
+            }}
+          >
+            <Ionicons name="add" size={16} color="#fff" />
+            <Text style={{ fontSize: 13, fontWeight: "700", color: "#fff" }}>
+              Create Tournament
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   );

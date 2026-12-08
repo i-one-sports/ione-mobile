@@ -164,17 +164,6 @@ export interface RegisterOwnerPayload {
   newsletterOptIn: boolean;
 }
 
-export interface CreateTournamentPayload {
-  name: string;
-}
-
-export interface CreateTournamentTeamPayload {
-  teamName: string;
-  logo: string;
-  captainId: string;
-  playerIds: string[];
-}
-
 export interface SearchRegisteredLocationParams {
   name: string;
 }

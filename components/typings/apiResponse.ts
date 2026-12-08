@@ -219,6 +219,10 @@ export interface LocationResponse {
   paymentPerPersonMonthly?: number;
   openingHour?: string;
   closingHour?: string;
+  /** One of the server's PITCH_CITY values, e.g. "Lagos". */
+  city?: string;
+  /** Tournament hire price, kobo per hour. Display only. */
+  tournamentHirePerHour?: number | null;
   location: { type: "Point"; coordinates: [number, number] };
   createdAt: string;
   updatedAt: string;
@@ -607,82 +611,6 @@ export interface SessionByIdResponse {
   cancelReason?: "NOT_READY" | "NEVER_CONFIGURED";
   createdAt?: string;
   updatedAt?: string;
-}
-
-export interface Tournament {
-  _id: string;
-  name: string;
-  status: "registration" | "ongoing" | "completed";
-  maxTeams: number;
-  registeredTeams: string[];
-  startDate: string;
-  endDate: string;
-  registrationDeadline: string;
-  prizeMoney: number;
-  registrationFee: number;
-  code: string;
-  winner: string | null;
-}
-
-export type TournamentLocationResponse = Tournament[];
-
-export interface CreateTournamentResponse {
-  name: string;
-}
-
-export type TournamentStatus = "pending" | "started" | "completed" | string;
-
-export type MatchSlot = "home" | "away";
-
-export interface TournamentTeamRef {
-  teamId: string;
-  name: string;
-  logo: string;
-}
-
-export interface TournamentMatch {
-  matchIndex: number;
-  round: number;
-  roundName: string;
-  home: TournamentTeamRef | null;
-  away: TournamentTeamRef | null;
-  homeScore: number | null;
-  awayScore: number | null;
-  winner: string | null;
-  completed: boolean;
-  scheduledTime: string | null;
-  nextMatchIndex: number | null;
-  nextMatchSlot: MatchSlot | null;
-}
-
-export interface RegisteredTeam {
-  _id: string;
-  name: string;
-  logo: string;
-  captain: string;
-}
-
-export interface Organizer {
-  _id: string;
-  firstName: string;
-  lastName: string;
-}
-
-export interface TournamentDetailsResponse {
-  _id: string;
-  name: string;
-  status: TournamentStatus;
-  maxTeams: number;
-  bracket: TournamentMatch[];
-  registeredTeams: RegisteredTeam[];
-  organizer: Organizer;
-  startDate: string;
-  winner: string | null;
-}
-
-export interface StartTournamentResponse {
-  message: string;
-  bracket: TournamentMatch[];
 }
 
 export interface UpdateOpenHoursResponse {
