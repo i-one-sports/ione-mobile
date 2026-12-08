@@ -60,7 +60,7 @@ const reducers = combineReducers({
   wallet: walletReducer,
   ownerDashboard: ownerDashboardReducer,
   matchDetails: matchDetailsReducer,
-  tournament: tournamentReducer,
+  tournaments: tournamentReducer,
   payment: paymentReducer,
   votes: votesReducer,
   matches: matchesReducer,

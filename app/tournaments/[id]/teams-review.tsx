@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { ScrollView, TouchableOpacity, View } from "react-native";
+import React, { useEffect } from "react";
+import { ActivityIndicator, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import {
   Banner,
@@ -7,75 +7,73 @@ import {
   Note,
   Outline,
   Pent,
-  Radio,
   Row,
   Screen,
-  Sheet,
   Solid,
   T,
   Tag,
 } from "@/components/tournaments/ui";
-import { TournamentTeam } from "@/components/typings/tournament";
-import { demoTeams } from "@/constants/tournamentSample";
+import {
+  confirmTeams,
+  fetchTournament,
+  generateFixtures,
+} from "@/api/tournamentsThunk";
+import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
+import { fDay, naira, plural, showError } from "@/utils/tournament";
 
-type Picks = Record<string, string>;
-
-// T09 · Teams ready (organiser)
+// T09 · Teams ready (organiser): confirm the teams, then draw the fixtures
 export default function TeamsReview() {
   const c = useTournamentColors();
+  const dispatch = useAppDispatch();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [teams, setTeams] = useState<TournamentTeam[]>(() =>
-    demoTeams("demo-ready"),
-  );
-  const [swapping, setSwapping] = useState(false);
-  // One chosen player per team, at most two teams.
-  const [picks, setPicks] = useState<Picks>({});
-  const balanced = teams.filter((x) => x.source === "BALANCED");
-  const ids = Object.keys(picks);
+  const t = useAppSelector((s) => s.tournaments.byId[id]);
+  const teams = useAppSelector((s) => s.tournaments.teams[id]) ?? [];
+  const draw = useAppSelector((s) => s.tournaments.draftFixtures[id]);
+  const { loadingAction } = useAppSelector((s) => s.tournaments);
 
-  const pick = (teamId: string, playerId: string) =>
-    setPicks((p) => {
-      const { [teamId]: current, ...rest } = p;
-      if (current === playerId) return rest;
-      if (!current && Object.keys(rest).length === 2) return p;
-      return { ...rest, [teamId]: playerId };
-    });
-  const closeSwap = () => {
-    setSwapping(false);
-    setPicks({});
-  };
-  const swap = () => {
-    const [a, b] = ids;
-    const find = (teamId: string) =>
-      teams
-        .find((x) => x._id === teamId)!
-        .players.find((p) => p._id === picks[teamId])!;
-    const [pa, pb] = [find(a), find(b)];
-    setTeams((all) =>
-      all.map((x) => ({
-        ...x,
-        players: x.players.map((p) =>
-          x._id === a && p._id === pa._id
-            ? pb
-            : x._id === b && p._id === pb._id
-              ? pa
-              : p,
-        ),
-      })),
+  useEffect(() => {
+    dispatch(fetchTournament(id));
+  }, [dispatch, id]);
+
+  if (!t)
+    return (
+      <Screen title="Teams">
+        <ActivityIndicator color={c.g} style={{ marginTop: px(120) }} />
+      </Screen>
     );
-    closeSwap();
-  };
+
+  const ready = teams.filter((x) => x.status === "READY");
+  const pot = ready.reduce((sum, x) => sum + x.pool.paid, 0);
+
+  // No toast: the server's "teams confirmed" notification says how much
+  // reached the wallet.
+  const confirm = () =>
+    dispatch(confirmTeams(id))
+      .unwrap()
+      .catch((e) => showError(e, "Couldn't confirm the teams"));
+  const makeDraw = () =>
+    dispatch(generateFixtures(id))
+      .unwrap()
+      .catch((e) => showError(e, "Couldn't draw the fixtures"));
+
+  const seeded = draw?.seeds ?? [];
 
   return (
     <Screen
-      title="Lekki Super Cup"
-      lines={["Organiser view", "Entries closed · Thu, Nov 19"]}
+      title={t.name}
+      lines={["Organiser view", `Entries closed · ${fDay(t.startsAt)}`]}
       bookmark
       banner={
         <Banner
-          title="Teams are ready"
-          text="5 registered teams + 21 solo players balanced into 3 teams"
+          title={t.fundsReleased ? "Teams confirmed" : "Teams are ready"}
+          text={
+            t.fundsReleased
+              ? seeded.length
+                ? "Check the draw, then assign a referee to every pitch."
+                : "Draw the fixtures next. You can redraw until you publish."
+              : `${plural(ready.length, "team", "teams")} ready · ${naira(pot)} in entry fees`
+          }
         />
       }
     >
@@ -88,92 +86,102 @@ export default function TeamsReview() {
         }}
       >
         <T s={31} w="600">
-          {teams.length} teams · seeded by average rating
+          {seeded.length
+            ? `${seeded.length} teams · seeded by average rating`
+            : `${ready.length} of ${t.teamCount} teams`}
         </T>
         <T s={24} c={c.sub}>
-          Avg
+          {seeded.length ? "Avg" : "Paid"}
         </T>
       </View>
-      {teams.map((x) => (
-        <TouchableOpacity
-          key={x._id}
-          activeOpacity={0.8}
-          onLongPress={
-            x.source === "BALANCED" ? () => setSwapping(true) : undefined
-          }
-        >
-          <Row
-            style={{
-              minHeight: px(93),
-              marginBottom: px(12),
-              paddingHorizontal: px(24),
-            }}
-          >
-            <T s={24} c={c.sub} style={{ width: px(54) }}>
-              {x.seed}
-            </T>
-            <Pent name={x.name} size={54} />
-            <T s={29} numberOfLines={1} style={{ flex: 1, marginLeft: px(27) }}>
-              {x.name}
-            </T>
-            <Tag text={x.source} dark={x.source === "BALANCED"} />
-            <T s={28} w="600" style={{ width: px(96), textAlign: "right" }}>
-              {x.avgRating?.toFixed(1)}
-            </T>
-          </Row>
-        </TouchableOpacity>
-      ))}
-      <Note top={4}>
-        Balanced teams: rating spread 5.8–5.9 · each has a GK or DF
-      </Note>
-      <ButtonPair
-        top={30}
-        left={
-          <Outline title="Swap players" onPress={() => setSwapping(true)} />
-        }
-        right={
-          <Solid
-            title="Confirm teams"
-            onPress={() => router.push(`/tournaments/${id}/referees`)}
-          />
-        }
-      />
 
-      <Sheet visible={swapping} title="Swap players" onClose={closeSwap}>
-        <T s={26} c={c.sub}>
-          Pick one player from two different teams.
-        </T>
-        <ScrollView style={{ maxHeight: px(900), marginVertical: px(20) }}>
-          {balanced.map((x) => (
-            <View key={x._id}>
-              <T s={29} w="600" style={{ marginVertical: px(16) }}>
+      {seeded.length
+        ? seeded.map((x) => (
+            <Row
+              key={x.teamId}
+              style={{
+                minHeight: px(93),
+                marginBottom: px(12),
+                paddingHorizontal: px(24),
+              }}
+            >
+              <T s={24} c={c.sub} style={{ width: px(54) }}>
+                {x.seed}
+              </T>
+              <Pent name={x.name} size={54} />
+              <T
+                s={29}
+                numberOfLines={1}
+                style={{ flex: 1, marginLeft: px(27) }}
+              >
                 {x.name}
               </T>
-              {x.players.map((p) => (
-                <TouchableOpacity
-                  key={p._id}
-                  onPress={() => pick(x._id, p._id)}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: px(20),
-                    paddingVertical: px(14),
-                  }}
-                >
-                  <Radio on={picks[x._id] === p._id} size={44} />
-                  <T s={28} style={{ flex: 1 }}>
-                    {p.name}
-                  </T>
-                  <T s={24} c={c.sub}>
-                    {p.position}
-                  </T>
-                </TouchableOpacity>
-              ))}
-            </View>
+              <T s={28} w="600" style={{ width: px(96), textAlign: "right" }}>
+                {x.avgRating.toFixed(1)}
+              </T>
+            </Row>
+          ))
+        : ready.map((x) => (
+            <Row
+              key={x._id}
+              style={{
+                minHeight: px(93),
+                marginBottom: px(12),
+                paddingHorizontal: px(24),
+              }}
+            >
+              <Pent name={x.name} size={54} />
+              <T
+                s={29}
+                numberOfLines={1}
+                style={{ flex: 1, marginLeft: px(27) }}
+              >
+                {x.name}
+              </T>
+              <Tag text={`${x.players} PLAYERS`} />
+              <T s={26} w="600" style={{ marginLeft: px(18) }}>
+                {naira(x.pool.paid)}
+              </T>
+            </Row>
           ))}
-        </ScrollView>
-        <Solid title="Swap" disabled={ids.length !== 2} onPress={swap} />
-      </Sheet>
+
+      {!t.fundsReleased ? (
+        <>
+          <Note top={4}>
+            Confirming moves the entry fees to your wallet. After that,
+            cancelling means refunding every team from your wallet.
+          </Note>
+          <Solid
+            title="Confirm teams"
+            disabled={loadingAction}
+            onPress={confirm}
+            style={{ marginTop: px(30) }}
+          />
+        </>
+      ) : !seeded.length ? (
+        <Solid
+          title="Draw fixtures"
+          disabled={loadingAction}
+          onPress={makeDraw}
+          style={{ marginTop: px(30) }}
+        />
+      ) : (
+        <>
+          <Note top={4}>
+            {`${plural(draw!.fixtures.length, "match", "matches")} drawn. Nothing is shared until you publish.`}
+          </Note>
+          <ButtonPair
+            top={30}
+            left={<Outline title="Draw again" onPress={makeDraw} />}
+            right={
+              <Solid
+                title="Assign referees"
+                onPress={() => router.push(`/tournaments/${id}/referees`)}
+              />
+            }
+          />
+        </>
+      )}
     </Screen>
   );
 }

@@ -16,18 +16,14 @@ import {
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path, Polygon, Text as SvgText } from "react-native-svg";
-import { Feather } from "@expo/vector-icons";
+import { Feather, Ionicons } from "@expo/vector-icons";
 import { ThemedText } from "@/components/ThemedText";
 import CustomDatePicker from "@/components/modals/CustomDatePicker";
-import {
-  fonts,
-  px,
-  useTournamentColors,
-  Weight,
-} from "@/constants/tournamentTheme";
+import { px, useTournamentColors, Weight } from "@/constants/tournamentTheme";
 import { initials } from "@/utils/tournament";
 
-// Sizes in this file and the tournament screens are design-board pixels.
+// Sizes passed to px() are design-board pixels; px() makes them fixed
+// point sizes that match the rest of the app.
 
 // ── Text ──
 interface TProps extends TextProps {
@@ -43,7 +39,7 @@ export function T({ s = 28, w = "400", c, style, ...rest }: TProps) {
       lightColor={color}
       darkColor={color}
       style={[
-        { fontFamily: fonts[w], fontSize: px(s), lineHeight: px(s * 1.4) },
+        { fontWeight: w, fontSize: px(s), lineHeight: px(s * 1.4) },
         style,
       ]}
       {...rest}
@@ -70,23 +66,15 @@ export const TrophyIcon = ({
   </Svg>
 );
 
-const BookmarkBox = ({ color }: { color: string }) => (
-  <Svg width={px(44)} height={px(48)} viewBox="0 0 22 24" fill="none">
-    <Path
-      d="M4.5 2.5h13a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 3 20V4a1.5 1.5 0 0 1 1.5-1.5ZM7.5 3v7L11 7.5l3.5 2.5V3"
-      stroke={color}
-      strokeWidth={2}
-      strokeLinejoin="round"
-    />
-  </Svg>
-);
-
 // ── Screen frame ──
+// The app's screen header: back arrow + bold 17 title, left-aligned, with a
+// hairline under it; the content scrolls below.
 interface ScreenProps {
   children: ReactNode;
   title?: string;
-  /** Grey centred lines under the title. */
+  /** Grey lines under the header (tournament name, status…). */
   lines?: string[];
+  /** Kept for the design's call sites; the app has no bookmark. */
   bookmark?: boolean;
   banner?: ReactNode;
   background?: string;
@@ -96,7 +84,6 @@ export function Screen({
   children,
   title,
   lines,
-  bookmark,
   banner,
   background,
   onBack,
@@ -106,70 +93,67 @@ export function Screen({
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === "ios" ? "padding" : undefined}
-      style={{ flex: 1, backgroundColor: background ?? c.bg }}
+      style={{
+        flex: 1,
+        backgroundColor: background ?? c.bg,
+        paddingTop: top,
+      }}
     >
+      {!!title && (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            paddingHorizontal: 20,
+            paddingVertical: 14,
+            gap: 12,
+            borderBottomWidth: 1,
+            borderBottomColor: c.line,
+          }}
+        >
+          <TouchableOpacity
+            onPress={onBack ?? goBack}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            style={{ padding: 4 }}
+          >
+            <Ionicons name="arrow-back" size={22} color={c.ink} />
+          </TouchableOpacity>
+          <ThemedText
+            numberOfLines={1}
+            lightColor={c.ink}
+            darkColor={c.ink}
+            style={{ flex: 1, fontSize: 17, fontWeight: "700" }}
+          >
+            {title}
+          </ThemedText>
+        </View>
+      )}
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
-          paddingTop: top + px(10),
-          paddingHorizontal: px(48),
-          paddingBottom: bottom + px(60),
+          paddingTop: 16,
+          paddingHorizontal: 20,
+          paddingBottom: bottom + 40,
         }}
       >
-        {banner && (
-          <View style={{ marginHorizontal: px(-6), marginBottom: px(34) }}>
-            {banner}
-          </View>
-        )}
-        {!!title && (
-          <View style={{ marginTop: banner ? 0 : px(10) }}>
-            <View style={{ flexDirection: "row", alignItems: "center" }}>
-              <TouchableOpacity
-                onPress={onBack ?? goBack}
-                hitSlop={12}
-                accessibilityRole="button"
-                accessibilityLabel="Back"
-                style={{ width: px(70) }}
-              >
-                <BackArrow color={c.ink} />
-              </TouchableOpacity>
-              <T
-                s={42}
-                w="700"
-                numberOfLines={1}
-                style={{ flex: 1, textAlign: "center" }}
-              >
-                {title}
-              </T>
-              <View style={{ width: px(70), alignItems: "flex-end" }}>
-                {bookmark && <BookmarkBox color={c.ink} />}
-              </View>
-            </View>
-            {lines?.map((line) => (
-              <T key={line} s={26} c={c.sub} style={{ textAlign: "center" }}>
+        {!!lines?.filter(Boolean).length && (
+          <View style={{ marginBottom: 12 }}>
+            {lines.filter(Boolean).map((line) => (
+              <T key={line} s={28} c={c.sub}>
                 {line}
               </T>
             ))}
           </View>
         )}
+        {banner && <View style={{ marginBottom: 16 }}>{banner}</View>}
         {children}
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
-
-const BackArrow = ({ color }: { color: string }) => (
-  <Svg width={px(54)} height={px(54)} viewBox="0 0 54 54" fill="none">
-    <Path
-      d="M44 27H10M24 12 9 27l15 15"
-      stroke={color}
-      strokeWidth={4.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </Svg>
-);
 
 export const goBack = () =>
   router.canGoBack() ? router.back() : router.replace("/(tabs)/tournaments");
@@ -191,20 +175,29 @@ export function Solid({ title, onPress, disabled, style }: ButtonProps) {
       disabled={disabled}
       accessibilityRole="button"
       style={[
+        // The app's CustomButton (primary).
         {
-          height: px(120),
-          borderRadius: px(18),
+          minHeight: 50,
+          paddingVertical: 14,
+          paddingHorizontal: 16,
+          borderRadius: 6,
           backgroundColor: c.g,
           alignItems: "center",
           justifyContent: "center",
-          opacity: disabled ? 0.45 : 1,
+          opacity: disabled ? 0.5 : 1,
         },
         style,
       ]}
     >
-      <T s={36} w="700" c={c.onG} numberOfLines={1} adjustsFontSizeToFit>
+      <ThemedText
+        lightColor="#fff"
+        darkColor="#fff"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={{ fontSize: 16, lineHeight: 22 }}
+      >
         {title}
-      </T>
+      </ThemedText>
     </TouchableOpacity>
   );
 }
@@ -216,12 +209,14 @@ export function Outline({ title, onPress, icon, color, style }: ButtonProps) {
       accessibilityRole="button"
       style={[
         {
-          height: px(120),
-          borderRadius: px(18),
-          borderWidth: px(3),
+          minHeight: 50,
+          paddingVertical: 13,
+          paddingHorizontal: 16,
+          borderRadius: 6,
+          borderWidth: 1.5,
           borderColor: color ?? c.gDeep,
           flexDirection: "row",
-          gap: px(22),
+          gap: 8,
           alignItems: "center",
           justifyContent: "center",
         },
@@ -229,9 +224,14 @@ export function Outline({ title, onPress, icon, color, style }: ButtonProps) {
       ]}
     >
       {icon}
-      <T s={36} w="500" c={color ?? c.gDeep} numberOfLines={1}>
+      <ThemedText
+        lightColor={color ?? c.gDeep}
+        darkColor={color ?? c.gDeep}
+        numberOfLines={1}
+        style={{ fontSize: 16, lineHeight: 22 }}
+      >
         {title}
-      </T>
+      </ThemedText>
     </TouchableOpacity>
   );
 }
@@ -306,8 +306,8 @@ export const Pent = ({ name, size = 66 }: { name: string; size?: number }) => {
         x="50"
         y="65"
         fontSize="30"
-        fontFamily={fonts["700"]}
-        fill="#141414"
+        fontWeight="700"
+        fill="#000"
         textAnchor="middle"
       >
         {initials(name)}
@@ -678,7 +678,6 @@ export function Field({
             height: "100%",
             padding: 0,
             color: c.ink,
-            fontFamily: fonts["400"],
             fontSize: px(30),
           }}
         />

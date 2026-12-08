@@ -1,44 +1,71 @@
-import React from "react";
-import { TouchableOpacity, View } from "react-native";
+import React, { useEffect } from "react";
+import { ActivityIndicator, View } from "react-native";
 import { router } from "expo-router";
-import { Feather } from "@expo/vector-icons";
-import { useCreateDraft } from "@/components/tournaments/CreateDraft";
 import {
   ButtonPair,
   goBack,
   Note,
   Outline,
   Screen,
-  Section,
   Solid,
   Steps,
   T,
 } from "@/components/tournaments/ui";
-import { demoPitches } from "@/constants/tournamentSample";
+import PitchPicker, { PickerPitch } from "@/components/tournaments/PitchPicker";
+import { estimateTournament } from "@/api/tournamentsThunk";
+import { setTournamentDraft } from "@/redux/reducers/tournaments";
+import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
-import { formatDistance } from "@/utils/distance";
-import { budget, estimate, fMinutes, naira } from "@/utils/tournament";
-
-const plural = (n: number, one: string, many: string) =>
-  `${n} ${n === 1 ? one : many}`;
+import {
+  budget,
+  fTime,
+  naira,
+  plural,
+  toEstimatePayload,
+} from "@/utils/tournament";
 
 // T03 · Create · Pitches
 export default function Pitches() {
   const c = useTournamentColors();
-  const { draft: d, set } = useCreateDraft();
-  const est = estimate(d);
-  const min = est.minPitches;
-  const picked = demoPitches.filter((p) => d.pitchIds.includes(p._id));
-  const { hours, hire } = budget(
-    d,
-    picked.map((p) => p.rate),
-  );
-  const toggle = (id: string) =>
-    set({
-      pitchIds: d.pitchIds.includes(id)
-        ? d.pitchIds.filter((x) => x !== id)
-        : [...d.pitchIds, id],
-    });
+  const dispatch = useAppDispatch();
+  const d = useAppSelector((s) => s.tournaments.draft);
+  const {
+    estimate: est,
+    loadingEstimate,
+    errorEstimate,
+  } = useAppSelector((s) => s.tournaments);
+  // The server works out matches, slots and how many pitches it needs.
+  const payload = JSON.stringify(toEstimatePayload(d));
+  useEffect(() => {
+    const timer = setTimeout(
+      () => dispatch(estimateTournament(JSON.parse(payload))),
+      250,
+    );
+    return () => clearTimeout(timer);
+  }, [dispatch, payload]);
+
+  const pickedIds = d.pitches.map((p) => p.id);
+  const { hours, hire } = budget(d);
+  const min = est?.minPitches ?? null;
+  const finishWith = (n: number) =>
+    est?.options.find((o) => o.pitches === n)?.finishAt ?? null;
+
+  const toggle = (p: PickerPitch) =>
+    dispatch(
+      setTournamentDraft({
+        pitches: pickedIds.includes(p.id)
+          ? d.pitches.filter((x) => x.id !== p.id)
+          : [
+              ...d.pitches,
+              {
+                id: p.id,
+                name: p.name,
+                address: p.address,
+                hirePerHour: p.hirePerHour,
+              },
+            ],
+      }),
+    );
 
   return (
     <Screen title="Create Tournament">
@@ -52,81 +79,47 @@ export default function Pitches() {
           gap: px(10),
         }}
       >
-        <T s={32} w="600" c="#fff">
-          {min
-            ? `You need at least ${plural(min, "pitch", "pitches")}`
-            : "Not enough time"}
-        </T>
-        <T s={26} c="#B9BDC1" style={{ lineHeight: px(39) }}>
-          {`${d.teamCount} teams · ${plural(est.matches, "match", "matches")} · ${est.slot}-min slots (${est.play} min + changeover). `}
-          {min ? (
-            <>
-              {`With ${plural(min, "pitch", "pitches")} you finish at `}
-              <T s={26} w="600" c={c.g}>
-                {fMinutes(est.finish(min))}
-              </T>
-              {min > 1
-                ? `. With ${plural(min - 1, "pitch", "pitches")} you'd finish at ${fMinutes(est.finish(min - 1))}.`
-                : "."}
-            </>
+        {!est ? (
+          loadingEstimate ? (
+            <ActivityIndicator color={c.g} />
           ) : (
-            "It can't finish in time. Go back and allow more time or fewer teams."
-          )}
-        </T>
+            <T s={26} c="#999">
+              {errorEstimate ?? "Working out the schedule…"}
+            </T>
+          )
+        ) : (
+          <>
+            <T s={32} w="600" c="#fff">
+              {min
+                ? `You need at least ${plural(min, "pitch", "pitches")}`
+                : "Not enough time"}
+            </T>
+            <T s={26} c="#999" style={{ lineHeight: px(39) }}>
+              {`${d.teamCount} teams · ${plural(est.totalMatches, "match", "matches")} · ${est.slotMin}-min slots (${d.matchLengthMin} min + changeover). `}
+              {min ? (
+                <>
+                  {`With ${plural(min, "pitch", "pitches")} you finish at `}
+                  <T s={26} w="600" c={c.g}>
+                    {fTime(finishWith(min) ?? undefined)}
+                  </T>
+                  {d.pitches.length > min && finishWith(d.pitches.length)
+                    ? `. With your ${d.pitches.length} you'd finish at ${fTime(finishWith(d.pitches.length)!)}.`
+                    : "."}
+                </>
+              ) : (
+                "It can't finish in time. Go back and allow more time or fewer teams."
+              )}
+            </T>
+            {!!errorEstimate && (
+              <T s={24} c={c.amber}>
+                {errorEstimate}
+              </T>
+            )}
+          </>
+        )}
       </View>
 
-      <Section title="Pitches on i-One" />
-      <View style={{ gap: px(22) }}>
-        {demoPitches.map((p) => {
-          const on = d.pitchIds.includes(p._id);
-          return (
-            <TouchableOpacity
-              key={p._id}
-              onPress={() => toggle(p._id)}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: on }}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: px(28),
-                borderWidth: px(3),
-                borderRadius: px(24),
-                borderColor: on ? c.g : c.line,
-                backgroundColor: on ? c.row : c.card,
-                paddingHorizontal: px(30),
-                height: px(144),
-              }}
-            >
-              <View
-                style={{
-                  width: px(54),
-                  height: px(54),
-                  borderRadius: px(14),
-                  borderWidth: px(3),
-                  borderColor: on ? c.gDeep : c.sub + "70",
-                  backgroundColor: on ? c.g : "transparent",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                {on && <Feather name="check" size={px(34)} color="#141414" />}
-              </View>
-              <View style={{ flex: 1 }}>
-                <T s={30} w="600">
-                  {p.name}
-                </T>
-                <T s={25} c={c.sub}>
-                  {p.address}
-                  {p.metres ? ` · ${formatDistance(p.metres)}` : ""}
-                </T>
-              </View>
-              <T s={28} w="600">
-                {p.rate ? `${naira(p.rate)}/hr` : "Free"}
-              </T>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      <PitchPicker city={d.city} picked={pickedIds} onToggle={toggle} />
 
       <View
         style={{
@@ -137,15 +130,15 @@ export default function Pitches() {
         }}
       >
         <T s={29}>
-          Pitch hire ({picked.length} × {hours} {hours === 1 ? "hr" : "hrs"})
+          Pitch hire ({d.pitches.length} × {hours} {hours === 1 ? "hr" : "hrs"})
         </T>
         <T s={29} w="600">
           {naira(hire)}
         </T>
       </View>
       <Note>
-        Each pitch owner approves the booking. Pitch hire is paid from the entry
-        pot.
+        Each pitch owner approves the booking. You pay pitch owners directly;
+        prices without a rate are agreed with the owner.
       </Note>
       <ButtonPair
         top={32}
@@ -153,7 +146,7 @@ export default function Pitches() {
         right={
           <Solid
             title="Next"
-            disabled={!min || picked.length < min}
+            disabled={!min || d.pitches.length < min}
             onPress={() => router.push("/tournaments/create/entry")}
           />
         }

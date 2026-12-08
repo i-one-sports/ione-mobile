@@ -1,201 +1,581 @@
-// Tournaments. All money is in kobo, all times are ISO strings.
+// Tournaments (backend src/tournaments). Amounts are kobo; times are ISO
+// strings unless noted. Shapes follow the server's TournamentSnapshot,
+// FixtureView, MyTeamView and the mobile handoffs (Dec 2026).
 
-export type TournamentFormat = "KNOCKOUT" | "LEAGUE" | "GROUPS_KNOCKOUT";
-export type FeeMode = "FREE" | "PER_PLAYER" | "PER_TEAM";
 export type TournamentStatus =
   | "DRAFT"
-  | "PENDING_APPROVAL"
+  | "PENDING_PITCH_APPROVAL"
   | "OPEN"
-  | "ENTRIES_CLOSED"
-  | "NOT_FULL"
-  | "TEAMS_READY"
+  | "AWAITING_DECISION"
+  | "TEAMS_LOCKED"
   | "SCHEDULED"
   | "LIVE"
   | "COMPLETED"
   | "CANCELLED";
 
-export interface TournamentPitch {
+export type TournamentFormat = "KNOCKOUT" | "LEAGUE" | "GROUPS_KNOCKOUT";
+export type TournamentFeeMode = "FREE" | "PER_TEAM";
+export type TournamentPrizeType = "WINNER_TAKES_ALL" | "TOP_THREE" | "OTHER";
+export type TournamentPitchStatus = "PENDING" | "APPROVED" | "DECLINED";
+export type TournamentTeamStatus =
+  | "FORMING"
+  | "READY"
+  | "WITHDRAWN"
+  | "DROPPED"
+  | "CANCELLED";
+/** The server's PITCH_CITY values. */
+export const TOURNAMENT_CITIES = [
+  "Lagos",
+  "Abuja",
+  "Port Harcourt",
+  "Ibadan",
+  "Benin City",
+  "Kano",
+] as const;
+export type TournamentCity = string;
+
+export interface TournamentDay {
+  /** YYYY-MM-DD */
+  date: string;
+  /** HH:mm */
+  startTime: string;
+  /** HH:mm; at or before startTime means the day runs past midnight. */
+  mustFinishBy: string;
+}
+
+export interface TournamentGroups {
+  /** 2–8 groups. */
+  count: number;
+  advancePerGroup: number;
+}
+
+/** A registered team as anyone may see it: no people. */
+export interface TeamSummary {
   _id: string;
   name: string;
-}
-
-export interface TournamentEntry {
-  _id: string;
-  kind: "TEAM" | "SOLO";
-  status: "PENDING_PAYMENT" | "PAID" | "REFUNDED" | "CANCELLED";
-  amount?: number;
-  expiresAt?: string;
-}
-
-export interface Champion {
-  teamId: string;
-  teamName: string;
-  runnerUpName: string;
-  score: string;
-  captainName: string;
+  status: TournamentTeamStatus;
   players: number;
-  goldenBoot?: { name: string; goals: number };
+  minPlayers: number;
+  maxPlayers: number;
+  pool: { target: number; paid: number };
 }
 
-export interface Tournament {
-  _id: string;
+export interface TournamentPitch {
+  bookingId: string;
+  locationId: string;
   name: string;
-  format: TournamentFormat;
-  status: TournamentStatus;
-  teamCount: number;
-  registeredTeams: number;
-  soloWaiting: number;
-  playersPerTeam: number;
-  squadSize: number;
-  halfMinutes: number;
-  startAt: string;
-  endAt: string;
-  entriesCloseAt: string;
-  feeMode: FeeMode;
-  feeAmount: number;
-  serviceFee: number;
-  prizes: { place: number; amount: number }[];
-  prizeLabel?: string;
-  pitches: TournamentPitch[];
-  organiserId?: string;
-  myEntry: TournamentEntry | null;
-  champion?: Champion;
-  /** What cancelling now would refund. */
-  refund?: { players: number; total: number };
+  /** Display only; null = the owner hasn't set a tournament price. */
+  hirePerHour: number | null;
+  hireTotal: number | null;
+  status: TournamentPitchStatus;
 }
 
-export interface SquadPlayer {
-  _id: string;
-  name: string;
-  position?: string;
-  captain?: boolean;
-  paid?: boolean;
-}
+export type FixtureStage =
+  | "GROUP"
+  | "LEAGUE"
+  | "R32"
+  | "R16"
+  | "QF"
+  | "SF"
+  | "THIRD"
+  | "FINAL";
 
-export interface TournamentTeam {
+/** Where a side not known yet comes from. */
+export type FixtureFrom =
+  | { matchId: string; result: "WINNER" | "LOSER" }
+  | { groupKey: string; place: number };
+
+export interface FixtureTeam {
   _id: string;
   name: string;
-  source: "REGISTERED" | "BALANCED";
-  seed?: number;
-  avgRating?: number;
-  paidCount?: number;
-  squadSize?: number;
-  players: SquadPlayer[];
+  seed: number;
 }
 
 export interface Fixture {
   _id: string;
-  startAt: string;
+  stage: FixtureStage;
+  round: number;
+  order: number;
+  /** e.g. "Quarter-final 1 · 1 v 8" */
   label: string;
-  round?: number;
-  pitchNumber?: number;
-  pitchName?: string;
-  home?: string;
-  away?: string;
-  /** Shown instead of teams until they're known, e.g. "Winners QF1–QF4". */
-  placeholder?: string;
-  homeScore?: number;
-  awayScore?: number;
-  status: "SCHEDULED" | "LIVE" | "FINISHED";
+  groupKey: string | null;
+  teamOne: FixtureTeam | null;
+  teamTwo: FixtureTeam | null;
+  teamOneFrom: FixtureFrom | null;
+  teamTwoFrom: FixtureFrom | null;
+  pitch: { bookingId: string; name: string };
+  slotStart: string;
+  slotEnd: string;
+  status: string;
+  score: { teamOne: number; teamTwo: number };
+  winner: string | null;
+  hasReferee: boolean;
+  /** After full time (live results, PR 3b). */
+  resultStatus?: MatchResultStatus;
 }
 
-export interface StandingRow {
-  teamId: string;
+/** The public view: list rows, detail, guests and every stream event. */
+export interface TournamentSnapshot {
+  _id: string;
   name: string;
-  p: number;
-  w: number;
-  d: number;
-  l: number;
-  gd: number;
-  pts: number;
-}
-export interface GroupTable {
-  name: string;
-  qualify: number;
-  rows: StandingRow[];
+  description: string;
+  status: TournamentStatus;
+  city: TournamentCity;
+  format: TournamentFormat;
+  teamCount: number;
+  squadSize: number;
+  playersPerSide: number;
+  matchLengthMin: number;
+  changeoverMin: number;
+  groups: TournamentGroups | null;
+  thirdPlaceMatch: boolean;
+  days: (TournamentDay & { startsAt: string; endsAt: string })[];
+  startsAt: string;
+  endsAt: string;
+  pitches: TournamentPitch[];
+  /** Display only: the organiser pays owners directly. */
+  pitchHireTotal: number;
+  /** false: a pitch has no price yet ("agree the price with the owner"). */
+  pitchHireComplete: boolean;
+  entry: { mode: TournamentFeeMode; amount: number; closesAt: string };
+  prize: {
+    type: TournamentPrizeType;
+    places: { place: number; amount: number }[];
+    description: string | null;
+  };
+  teamsRegistered: number;
+  spotsLeft: number;
+  decisionDeadline: string | null;
+  cancelledReason: string | null;
+  /** The organiser confirmed teams and received the entry money. */
+  fundsReleased: boolean;
+  /** Detail and stream events only (not in lists). */
+  teams?: TeamSummary[];
+  fixturesPublished: boolean;
+  /** Detail and stream events only, once published. */
+  fixtures?: Fixture[];
+  /** Stream events once standings exist (PR 3b). */
+  standings?: StandingsTable[];
 }
 
-export interface PitchReferee {
-  pitchId: string;
-  pitchName: string;
+export interface PublicUser {
+  _id: string;
+  firstName?: string;
+  lastName?: string;
+  nickname?: string;
+  avatar?: string;
+  position?: string;
+}
+
+/** GET /tournaments/:id when signed in. */
+export interface TournamentDetail extends TournamentSnapshot {
+  organizer: PublicUser | null;
+  isOrganiser: boolean;
+}
+
+export interface TournamentListResponse {
+  tournaments: TournamentSnapshot[];
+  pagination: { page: number; limit: number; total: number };
+}
+
+export interface TournamentListQuery {
+  format?: TournamentFormat;
+  /** YYYY-MM-DD */
+  date?: string;
+  q?: string;
+  city?: TournamentCity;
+  page?: number;
+  limit?: number;
+}
+
+// ─── Create (T02–T04) ──────────────────────────────────────────────────────
+
+export interface TournamentFormatInput {
+  format: TournamentFormat;
+  /** 2–32 */
+  teamCount: number;
+  groups?: TournamentGroups;
+  thirdPlaceMatch?: boolean;
+  /** Whole match in minutes, e.g. 30 for 2 × 15. */
+  matchLengthMin: number;
+  changeoverMin?: number;
+  days: TournamentDay[];
+}
+
+export interface EstimateTournamentPayload extends TournamentFormatInput {
+  /** Pitches picked so far. */
+  pitchCount?: number;
+}
+
+export interface EstimateDayPlan {
+  date: string;
   matches: number;
-  from?: string;
-  to?: string;
-  referee: {
+  finishAt: string | null;
+}
+
+export interface EstimatePitchOption {
+  pitches: number;
+  fits: boolean;
+  days: EstimateDayPlan[];
+  finishAt: string | null;
+}
+
+export interface TournamentEstimate {
+  totalMatches: number;
+  slotMin: number;
+  /** Matches per round, in play order. */
+  rounds: number[];
+  /** null: no option up to the cap fits. */
+  minPitches: number | null;
+  options: EstimatePitchOption[];
+  /** Only when pitchCount was sent. */
+  pickedFits?: boolean;
+}
+
+export interface CreateTournamentPayload extends TournamentFormatInput {
+  name: string;
+  description?: string;
+  /** Players per team including subs. */
+  squadSize: number;
+  playersPerSide: number;
+  city: TournamentCity;
+  pitchIds: string[];
+  entry: { mode: TournamentFeeMode; amount: number; closesAt: string };
+  prize: {
+    type: TournamentPrizeType;
+    places?: { place: 1 | 2 | 3; amount: number }[];
+    description?: string;
+  };
+}
+
+// ─── Pitch owner (T05) ─────────────────────────────────────────────────────
+
+export interface OwnerTournamentBooking {
+  bookingId: string;
+  status: TournamentPitchStatus;
+  pitch: { locationId: string; name: string };
+  hirePerHour: number | null;
+  hireTotal: number | null;
+  decidedAt: string | null;
+  tournament: {
+    _id: string;
     name: string;
-    detail: string;
-    status: "ACCEPTED" | "INVITED" | "DECLINED";
+    status: TournamentStatus;
+    organizer: string;
+    days: TournamentSnapshot["days"];
+  };
+}
+
+export interface BookingDecisionResponse {
+  bookingId: string;
+  status: TournamentPitchStatus;
+  tournamentStatus: TournamentStatus;
+}
+
+// ─── Teams and entry fees ──────────────────────────────────────────────────
+
+export interface SquadPlayer extends PublicUser {
+  isCaptain: boolean;
+  /** Kobo this player has paid towards the team's entry. */
+  paid: number;
+}
+
+/** GET /tournaments/:id/teams/mine (also returned by register and join). */
+export interface MyTeam extends TeamSummary {
+  /** Share with teammates to join. */
+  code: string;
+  isCaptain: boolean;
+  /** Kobo still to pay. */
+  left: number;
+  /** Kobo held by card checkouts not finished yet (15 min). */
+  inProgress: number;
+  squad: SquadPlayer[];
+}
+
+export type TournamentPaymentMethod = "WALLET" | "PROVIDER";
+
+export interface PaymentQuote {
+  amount: number;
+  commission: number;
+  processingFee: number;
+  total: number;
+}
+
+/** GET …/teams/:teamId/pay/quote: null when nothing is left to pay. */
+export interface EntryQuote {
+  left: number;
+  wallet: PaymentQuote | null;
+  card: PaymentQuote | null;
+}
+
+export type EntryPaymentOutcome =
+  | {
+      status: "PENDING";
+      reference: string;
+      checkoutUrl: string;
+      accessCode?: string;
+      quote: PaymentQuote;
+    }
+  | { status: "PAID"; reference: string; quote: PaymentQuote };
+
+// ─── Fixtures and referees (PR 3a) ─────────────────────────────────────────
+
+export interface GenerateFixturesResponse {
+  seeds: { teamId: string; name: string; seed: number; avgRating: number }[];
+  fixtures: Fixture[];
+}
+
+export interface PublishScheduleResponse {
+  status: TournamentStatus;
+  fixtures: Fixture[];
+}
+
+/** GET …/fixtures. Before publishing, non-organisers get published: false. */
+export interface FixturesResponse {
+  published: boolean;
+  fixtures: Fixture[];
+}
+
+export interface BracketResponse {
+  published: boolean;
+  rounds: { round: number; stage: FixtureStage; matches: Fixture[] }[];
+}
+
+export interface TournamentReferee {
+  _id: string;
+  bookingId: string;
+  pitchName: string;
+  mode: "OWN_PHONE" | "CAPTAIN_DEVICE";
+  status: "INVITED" | "ACCEPTED" | "DECLINED";
+  user: PublicUser | string | null;
+  guestName: string | null;
+  deviceOwner: PublicUser | string | null;
+  respondedAt: string | null;
+}
+
+/** GET /tournament-referees/mine: pitches I referee, or hold the phone for. */
+export interface MyTournamentRefereeing extends TournamentReferee {
+  tournamentId: string;
+  tournament: {
+    _id: string;
+    name: string;
+    status: TournamentStatus;
+    startsAt: string;
   } | null;
 }
 
-export interface AwardCandidate {
-  userId: string;
+/** GET /tournament-matches/:matchId, signed in: who referees it. */
+export interface FixtureDetail extends Fixture {
+  referee: {
+    _id: string;
+    mode: TournamentReferee["mode"];
+    user: PublicUser | null;
+    guestName: string | null;
+  } | null;
+}
+
+// ─── Standings ─────────────────────────────────────────────────────────────
+
+export interface StandingsRow {
+  teamId: string;
   name: string;
-  detail: string;
+  position: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  goalDifference: number;
+  points: number;
 }
-export interface AwardBallot {
-  key: string;
+
+export interface StandingsTable {
+  /** null for a league's single table. */
+  groupKey: string | null;
+  rows: StandingsRow[];
+}
+
+export interface StandingsResponse {
+  tables: StandingsTable[];
+}
+
+// ─── Recording and results (/tournament-matches/...) ──────────────────────
+
+export type TeamSide = "teamOne" | "teamTwo";
+export type MatchResultStatus =
+  | "CONFIRMED"
+  | "PENDING_CONFIRMATION"
+  | "DISPUTED";
+
+export interface RecordingTeam {
+  _id: string;
+  name: string;
+  /** User id. */
+  captain: string;
+  players: PublicUser[];
+}
+
+/**
+ * What start, goal, undo and end answer with: the match with both teams
+ * and their players. Same field names as a session Match.
+ */
+export interface TournamentMatchDetail {
+  _id: string;
+  tournament: string;
+  stage: FixtureStage;
+  round: number;
+  order: number;
   label: string;
-  myVote: string | null;
-  candidates: AwardCandidate[];
+  groupKey?: string;
+  teamOne: RecordingTeam | null;
+  teamTwo: RecordingTeam | null;
+  bookingId: string;
+  slotStart: string;
+  slotEnd: string;
+  status: "SCHEDULED" | "LIVE" | "FINISHED";
+  /** Referee id (TournamentReferee), or null. */
+  referee: string | null;
+  teamOneScore: number;
+  teamTwoScore: number;
+  /** +1 on every goal and undo; sent back as expectedScoreVersion. */
+  scoreVersion: number;
+  /** Team id, or null for a draw. */
+  winner: string | null;
+  decidedBy?: "NORMAL_TIME" | "PENALTIES" | "DRAW";
+  penaltyWinner?: TeamSide;
+  resultStatus?: MatchResultStatus;
+  startedAt?: string;
+  endedAt?: string;
+  goalScorers: {
+    player: PublicUser;
+    team: TeamSide;
+    assistedBy?: PublicUser;
+  }[];
+  /** End of the 10 minutes to confirm or dispute. */
+  reviewUntil?: string;
+  walkover?: boolean;
 }
-export interface AwardShortlist {
+
+/** GET /tournaments/:id/stats: the Golden Boot race. */
+export interface TournamentPlayerStats {
+  position: number;
+  user: PublicUser;
+  matches: number;
+  goals: number;
+  assists: number;
+  cleanSheets: number;
+  wins: number;
+}
+
+// ─── Live stream (GET /tournaments/:id/stream) ─────────────────────────────
+
+export type TournamentEventType =
+  | "status.changed"
+  | "details.updated"
+  | "pitch.updated"
+  | "registration.updated"
+  | "pool.updated"
+  | "team.confirmed"
+  | "fixtures.published"
+  | "match.updated"
+  | "standings.updated"
+  | "bracket.updated"
+  | "schedule.shifted"
+  | "awards.updated";
+
+/** Every event carries the whole public snapshot: replace, never merge. */
+export interface TournamentStreamEvent {
+  tournamentId: string;
+  event: TournamentEventType;
+  status: TournamentStatus;
+  snapshot: TournamentSnapshot;
+  at: string;
+}
+
+// ─── Awards ────────────────────────────────────────────────────────────────
+
+export type VotedAward =
+  | "PLAYER_OF_TOURNAMENT"
+  | "BEST_GK"
+  | "BEST_DF"
+  | "BEST_MF";
+export type AwardMethod = "AUTO" | "STATS" | "VOTE" | "NOT_AWARDED";
+
+export interface AwardNominee {
+  user: PublicUser;
+  team: string | null;
+  position: string | null;
+  matches: number;
+  goals: number;
+  assists: number;
+  cleanSheets: number;
+  conceded: number;
+  wins: number;
+}
+
+export interface AwardBallot {
+  award: VotedAward;
+  /** e.g. "Best Goalkeeper" */
+  name: string;
+  votesCast: number;
+  /** The nominee's user id. */
+  myVote: string | null;
+  canVote: boolean;
+  shortlist: AwardNominee[];
+  /** After voting closes. */
+  result: {
+    method: AwardMethod;
+    winner: PublicUser | null;
+    votesCast: number;
+    tallies: { nominee: string; votes: number; percent: number }[];
+  } | null;
+}
+
+/** GET /tournaments/:id/awards (and POST …/awards/vote). */
+export interface TournamentAwards {
+  tournamentId: string;
+  status: "OPEN" | "CLOSED";
+  opensAt: string;
   closesAt: string;
+  eligibleCount: number;
+  minTurnout: number;
+  isVoter: boolean;
+  champion: { teamId: string; name: string | null } | null;
+  runnerUp: { teamId: string; name: string | null } | null;
+  goldenBoot: { user: PublicUser } | null;
   awards: AwardBallot[];
 }
-export interface AwardWinner {
-  key: string;
-  label: string;
-  winnerName: string;
-  detail: string;
-  how: "WINNER" | "GOALS" | "VOTED" | "BY_STATS";
-  isTeam?: boolean;
-}
-export interface AwardResults {
-  closed: boolean;
-  votes: number;
-  eligible: number;
-  winners: AwardWinner[];
-}
 
-export interface PitchBooking {
-  _id: string;
-  tournamentName: string;
-  organiserName: string;
-  pitchName: string;
-  startAt: string;
-  endAt: string;
-  amount: number;
-  status: "PENDING" | "APPROVED" | "DECLINED";
-}
+// ─── Create form (T02–T04) ─────────────────────────────────────────────────
 
-/** A pitch that can be hired for a tournament. */
-export interface HirePitch {
-  _id: string;
-  name: string;
-  address: string;
-  /** Kobo per hour; null when the owner hasn't set one. */
-  rate: number | null;
-  metres?: number;
-}
-
-export interface CreateDraft {
+/** What's typed across the create steps; turned into CreateTournamentPayload on send. */
+export interface TournamentCreateForm {
   name: string;
   format: TournamentFormat;
   teamCount: number;
-  playersPerTeam: number;
+  playersPerSide: number;
   squadSize: number;
-  halfMinutes: number;
+  /** Whole match, e.g. 30 for 2 × 15. */
+  matchLengthMin: number;
   /** YYYY-MM-DD */
   date: string;
   /** Minutes after midnight. */
   start: number;
   end: number;
-  pitchIds: string[];
-  feeMode: FeeMode;
-  /** Naira, as typed. */
+  city: TournamentCity;
+  pitches: {
+    id: string;
+    name: string;
+    address: string;
+    hirePerHour: number | null;
+  }[];
+  feeMode: TournamentFeeMode;
+  /** Naira, as typed ("10,000"). */
   fee: string;
-  closeAt: string;
+  closesAt: string;
+  /** Naira, as typed. */
   champions: string;
   runnersUp: string;
+  third: string;
 }

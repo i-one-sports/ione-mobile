@@ -7,7 +7,6 @@ import {
   CancelCheckoutResponse,
   InitPaymentResponse,
   SessionPaymentStatus,
-  TournamentPaymentStatus,
   WalletBalance,
   WalletTransaction,
   BankAccountResponse,
@@ -138,42 +137,6 @@ export const getAllMembersPaymentStatus = createAsyncThunk<
   if (result && !(result as any)?.payload)
     logResponse("getAllMembersPaymentStatus", result);
   else logError("getAllMembersPaymentStatus", result);
-  return result;
-});
-
-// ─── Tournament payment ───────────────────────────────────────────────────────
-
-export const initTournamentPayment = createAsyncThunk<
-  InitPaymentResponse,
-  { tournamentId: string; teamId: string },
-  AsyncThunkConfig
->("payment/initTournament", async ({ tournamentId, teamId }, thunkAPI) => {
-  const endpoint = `/tournaments/${tournamentId}/team/${teamId}/pay`;
-  logRequest("initTournamentPayment", `POST ${endpoint}`, {
-    tournamentId,
-    teamId,
-  });
-  const result = await apiCall(axiosInstance.post(endpoint), thunkAPI);
-  if (result && !(result as any)?.payload)
-    logResponse("initTournamentPayment", result);
-  else logError("initTournamentPayment", result);
-  return result;
-});
-
-export const getTournamentPaymentStatus = createAsyncThunk<
-  TournamentPaymentStatus | null,
-  { tournamentId: string; teamId: string },
-  AsyncThunkConfig
->("payment/tournamentStatus", async ({ tournamentId, teamId }, thunkAPI) => {
-  const endpoint = `/tournaments/${tournamentId}/team/${teamId}/payment-status`;
-  logRequest("getTournamentPaymentStatus", `GET ${endpoint}`, {
-    tournamentId,
-    teamId,
-  });
-  const result = await apiCall(axiosInstance.get(endpoint), thunkAPI);
-  if (result && !(result as any)?.payload)
-    logResponse("getTournamentPaymentStatus", result);
-  else logError("getTournamentPaymentStatus", result);
   return result;
 });
 

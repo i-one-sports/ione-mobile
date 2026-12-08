@@ -111,6 +111,19 @@ export function extractNotificationTarget(
       pathname: "/joinsession";
       params: { sessionId: string; pay: "1" };
     }
+  | {
+      pathname: "/owner/tournament-booking/[bookingId]";
+      params: { bookingId: string };
+    }
+  | {
+      pathname: "/tournaments/[id]";
+      params: { id: string; tab?: string };
+    }
+  | {
+      pathname: "/tournaments/[id]/awards/vote";
+      params: { id: string };
+    }
+  | { pathname: "/tournaments/refereeing" }
   | null {
   const raw = message?.data?.payload;
   let payload: any = null;
@@ -123,6 +136,41 @@ export function extractNotificationTarget(
   }
   const type = message?.data?.type ?? payload?.type;
 
+  // Tournaments: every push carries payload.tournamentId.
+  const tournamentId =
+    typeof payload?.tournamentId === "string" ? payload.tournamentId : null;
+  if (
+    type === "TOURNAMENT_BOOKING_REQUEST" &&
+    typeof payload?.bookingId === "string"
+  ) {
+    return {
+      pathname: "/owner/tournament-booking/[bookingId]",
+      params: { bookingId: payload.bookingId },
+    };
+  }
+  // A tournament referee invite (a session one carries sessionId instead).
+  if (type === "REFEREE_INVITE" && tournamentId) {
+    return { pathname: "/tournaments/refereeing" };
+  }
+  if (type === "TOURNAMENT_AWARDS_OPEN" && tournamentId) {
+    return {
+      pathname: "/tournaments/[id]/awards/vote",
+      params: { id: tournamentId },
+    };
+  }
+  if (
+    tournamentId &&
+    typeof type === "string" &&
+    type.startsWith("TOURNAMENT_")
+  ) {
+    return {
+      pathname: "/tournaments/[id]",
+      params: {
+        id: tournamentId,
+        ...(type === "TOURNAMENT_SCHEDULE" && { tab: "Fixtures" }),
+      },
+    };
+  }
   if (
     type === "REFEREE_INVITE" &&
     typeof payload?.sessionId === "string" &&

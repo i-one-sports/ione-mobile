@@ -17,26 +17,48 @@ import {
   incrementScore,
   recordGoal,
 } from "./matchesThunk";
+import {
+  changeTournamentScore,
+  recordTournamentGoal,
+  startTournamentMatch,
+} from "./tournamentsThunk";
 
 type ThunkConfig = { state: RootState; dispatch: AppDispatch };
 
+// The latest match from the server. A tournament match has no plain GET with
+// its scoreVersion; start is safe to repeat and answers with it while live.
+const reload = (tap: QueuedTap, dispatch: AppDispatch) =>
+  tap.scope === "tournament"
+    ? dispatch(startTournamentMatch(tap.matchId))
+    : dispatch(getMatch(tap.matchId));
+
 const RETRY_MS = 5000;
 
-const sendTap = (tap: QueuedTap) => {
+const sendTap = (tap: QueuedTap, dispatch: AppDispatch): Promise<any> => {
   const base = {
     matchId: tap.matchId,
     team: tap.team,
     eventId: tap.eventId,
     expectedScoreVersion: tap.expectedScoreVersion,
   };
-  if (tap.kind === "GOAL") {
-    return recordGoal({
-      ...base,
-      playerId: tap.playerId as string,
-      assistedBy: tap.assistedBy,
-    });
+  const scorer = {
+    playerId: tap.playerId as string,
+    assistedBy: tap.assistedBy,
+  };
+  if (tap.scope === "tournament") {
+    return tap.kind === "GOAL"
+      ? dispatch(recordTournamentGoal({ ...base, ...scorer }))
+      : dispatch(
+          changeTournamentScore({
+            ...base,
+            delta: tap.kind === "PLUS" ? 1 : -1,
+          }),
+        );
   }
-  return tap.kind === "PLUS" ? incrementScore(base) : decrementScore(base);
+  if (tap.kind === "GOAL") return dispatch(recordGoal({ ...base, ...scorer }));
+  return tap.kind === "PLUS"
+    ? dispatch(incrementScore(base))
+    : dispatch(decrementScore(base));
 };
 
 /**
@@ -54,14 +76,14 @@ export const flushRecordingQueue = createAsyncThunk<void, void, ThunkConfig>(
         if (!tap) break;
 
         dispatch(setSending(tap.eventId));
-        const action: any = await dispatch(sendTap(tap));
+        const action: any = await sendTap(tap, dispatch);
 
         if (!action.error) {
           dispatch(removeTap(tap.eventId));
           // Back online after a stall: reload, the stream may have missed updates.
           if (getState().recordingQueue.stalled) {
             dispatch(setStalled(false));
-            dispatch(getMatch(tap.matchId));
+            reload(tap, dispatch);
           }
           continue;
         }
@@ -75,7 +97,7 @@ export const flushRecordingQueue = createAsyncThunk<void, void, ThunkConfig>(
               "The score changed since you tapped — check the score and tap again.",
             ),
           );
-          dispatch(getMatch(tap.matchId));
+          reload(tap, dispatch);
           continue;
         }
         if (status && status >= 400 && status < 500) {
@@ -118,7 +140,11 @@ export const queueTap = createAsyncThunk<
     (queued) => queued.matchId === tap.matchId,
   ).length;
   const shown =
-    currentMatch?._id === tap.matchId ? currentMatch.scoreVersion : 0;
+    tap.scope === "tournament"
+      ? (getState().tournaments.live[tap.matchId]?.scoreVersion ?? 0)
+      : currentMatch?._id === tap.matchId
+        ? currentMatch.scoreVersion
+        : 0;
 
   dispatch(
     addTap({

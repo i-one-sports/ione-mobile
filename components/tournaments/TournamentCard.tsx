@@ -1,7 +1,7 @@
 import React from "react";
 import { TouchableOpacity, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { Tournament } from "@/components/typings/tournament";
+import { TournamentSnapshot } from "@/components/typings/tournament";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import {
   fDay,
@@ -10,14 +10,18 @@ import {
   fWindow,
   pitchesShort,
   prizeText,
+  statusLabel,
 } from "@/utils/tournament";
 import { T, Tag, TrophyIcon } from "./ui";
 
 export default function TournamentCard({
   tournament: t,
+  showStatus,
   onPress,
 }: {
-  tournament: Tournament;
+  tournament: TournamentSnapshot;
+  /** Organiser's list: the status (Draft, Waiting for pitch owners…) instead of the format. */
+  showStatus?: boolean;
   onPress: () => void;
 }) {
   const c = useTournamentColors();
@@ -50,31 +54,38 @@ export default function TournamentCard({
         <T s={34} w="600" numberOfLines={1} style={{ flex: 1 }}>
           {t.name}
         </T>
-        <Tag
-          text={formatLabel[t.format].toUpperCase()}
-          dark={t.format === "KNOCKOUT"}
-        />
+        {showStatus ? (
+          <Tag
+            text={statusLabel[t.status].toUpperCase()}
+            dark={t.status !== "OPEN"}
+          />
+        ) : (
+          <Tag
+            text={formatLabel[t.format].toUpperCase()}
+            dark={t.format === "KNOCKOUT"}
+          />
+        )}
       </View>
       <View style={{ flexDirection: "row", gap: px(32) }}>
         <View style={[meta, { flexShrink: 0 }]}>
           <Feather name="calendar" size={px(32)} color={c.sub} />
           <T s={26} c={c.sub}>
-            {fDay(t.startAt)} · {fWindow(t.startAt, t.endAt)}
+            {fDay(t.startsAt)} · {fWindow(t.startsAt, t.endsAt)}
           </T>
         </View>
         <View style={meta}>
           <Feather name="map-pin" size={px(32)} color={c.sub} />
           <T s={26} c={c.sub} numberOfLines={1} style={{ flexShrink: 1 }}>
-            {pitchesShort(t)}
+            {pitchesShort(t.pitches)}
           </T>
         </View>
       </View>
       <View style={spread}>
-        <T s={29}>{feeLabel(t)}</T>
+        <T s={29}>{feeLabel(t.entry)}</T>
         <View style={meta}>
           <TrophyIcon color={c.gDeep} />
           <T s={28} w="600">
-            {prizeText(t)}
+            {prizeText(t.prize)}
           </T>
         </View>
       </View>
@@ -92,12 +103,12 @@ export default function TournamentCard({
               height: "100%",
               borderRadius: px(6),
               backgroundColor: c.g,
-              width: `${Math.min(1, t.registeredTeams / t.teamCount) * 100}%`,
+              width: `${Math.min(1, t.teamsRegistered / t.teamCount) * 100}%`,
             }}
           />
         </View>
         <T s={25} c={c.sub}>
-          {t.registeredTeams}/{t.teamCount} teams
+          {t.teamsRegistered}/{t.teamCount} teams
         </T>
       </View>
     </TouchableOpacity>

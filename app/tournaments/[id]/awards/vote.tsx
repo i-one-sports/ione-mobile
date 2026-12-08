@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, TouchableOpacity, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import {
@@ -14,65 +14,98 @@ import {
   Solid,
   T,
 } from "@/components/tournaments/ui";
-import { demoShortlist } from "@/constants/tournamentSample";
+import {
+  fetchTournamentAwards,
+  voteTournamentAward,
+} from "@/api/tournamentsThunk";
+import { AwardBallot } from "@/components/typings/tournament";
+import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import { formatClock } from "@/utils/vote";
+import { fDay, personName, showError } from "@/utils/tournament";
+
+const NO_BALLOTS: AwardBallot[] = [];
 
 // T15 · Vote for awards
 export default function VoteAwards() {
   const c = useTournamentColors();
+  const dispatch = useAppDispatch();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [list] = useState(demoShortlist);
-  const [votes, setVotes] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      list.awards.filter((a) => a.myVote).map((a) => [a.key, a.myVote!]),
-    ),
-  );
-  const [index, setIndex] = useState(() =>
-    Math.max(
-      0,
-      list.awards.findIndex((a) => !a.myVote),
-    ),
-  );
-  const award = list.awards[index];
-  const voted = votes[award.key];
-  const [picked, setPicked] = useState<string | null>(
-    award.candidates[0]?.userId ?? null,
-  );
+  const t = useAppSelector((s) => s.tournaments.byId[id]);
+  const list = useAppSelector((s) => s.tournaments.awards[id]);
+  const { loadingAction, errorAwards } = useAppSelector((s) => s.tournaments);
+  const me = useAppSelector((s) => s.auth.user?._id);
+  const ballots = list?.awards ?? NO_BALLOTS;
+  const [index, setIndex] = useState<number | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    dispatch(fetchTournamentAwards(id));
+  }, [dispatch, id]);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+  // Start on the first award still to vote in.
+  useEffect(() => {
+    if (index === null && ballots.length)
+      setIndex(
+        Math.max(
+          0,
+          ballots.findIndex((a) => a.canVote),
+        ),
+      );
+  }, [ballots, index]);
+
+  if (!list || index === null || !ballots[index])
+    return (
+      <Screen title="Tournament Awards">
+        <View style={{ alignItems: "center", paddingVertical: px(120) }}>
+          {errorAwards ? (
+            <T s={28} c={c.sub}>
+              {errorAwards}
+            </T>
+          ) : (
+            <ActivityIndicator color={c.g} />
+          )}
+        </View>
+      </Screen>
+    );
+
+  const award = ballots[index];
+  const voted = award.myVote;
+  const done = ballots.filter((a) => a.myVote).length;
 
   const open = (i: number) => {
     setIndex(i);
     setPicked(null);
   };
-  const next = (done: Record<string, string>) => {
-    const after = list.awards.findIndex((a, i) => i > index && !done[a.key]);
+  const next = (fresh = ballots) => {
+    const after = fresh.findIndex((a, i) => i > index && a.canVote);
     if (after >= 0) open(after);
     else router.replace(`/tournaments/${id}/awards`);
   };
   const vote = () => {
     if (!picked) return;
-    const done = { ...votes, [award.key]: picked };
-    setVotes(done);
-    next(done);
+    dispatch(voteTournamentAward({ id, award: award.award, nomineeId: picked }))
+      .unwrap()
+      .then((view) => next(view.awards))
+      .catch((e) => showError(e, "Couldn't save your vote"));
   };
 
   const choice = voted ?? picked;
-  const chosen = award.candidates.find((x) => x.userId === choice);
+  const chosen = award.shortlist.find((x) => x.user._id === choice);
 
   return (
     <Screen
       title="Tournament Awards"
-      lines={["Lekki Super Cup", "Final played · Sat, Nov 21"]}
+      lines={[t?.name ?? "", `Final played · ${fDay(t?.endsAt)}`]}
       bookmark
     >
       <View style={{ marginTop: px(36), marginHorizontal: px(-6) }}>
         <Banner
-          title={`${Object.keys(votes).length} of ${list.awards.length} awards voted`}
+          title={`${done} of ${ballots.length} awards voted`}
           text="One vote per award · not yourself"
           right={
             <View style={{ alignItems: "flex-end" }}>
@@ -95,12 +128,12 @@ export default function VoteAwards() {
           marginTop: px(30),
         }}
       >
-        {list.awards.map((a, i) => {
+        {ballots.map((a, i) => {
           const on = i === index;
-          const done = !!votes[a.key];
+          const done = !!a.myVote;
           return (
             <TouchableOpacity
-              key={a.key}
+              key={a.award}
               onPress={() => open(i)}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
@@ -126,21 +159,22 @@ export default function VoteAwards() {
                 w={on ? "600" : "500"}
                 c={on ? c.g : done ? c.gDeep : c.sub}
               >
-                {a.label}
+                {a.name}
               </T>
             </TouchableOpacity>
           );
         })}
       </View>
 
-      <Section title={`${award.label} · shortlist`} top={44} />
-      {award.candidates.map((x) => {
-        const on = x.userId === choice;
+      <Section title={`${award.name} · shortlist`} top={44} />
+      {award.shortlist.map((x) => {
+        const on = x.user._id === choice;
+        const self = x.user._id === me;
         return (
           <TouchableOpacity
-            key={x.userId}
-            disabled={!!voted}
-            onPress={() => setPicked(x.userId)}
+            key={x.user._id}
+            disabled={!!voted || !award.canVote || self}
+            onPress={() => setPicked(x.user._id)}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
           >
@@ -156,13 +190,22 @@ export default function VoteAwards() {
                 },
               ]}
             >
-              <Avatar name={x.name} size={78} />
+              <Avatar name={personName(x.user)} size={78} />
               <View style={{ flex: 1, marginLeft: px(27) }}>
                 <T s={31} w="600">
-                  {x.name}
+                  {personName(x.user)}
+                  {self ? " (you)" : ""}
                 </T>
                 <T s={25} c={c.sub}>
-                  {x.detail}
+                  {[
+                    x.team,
+                    `${x.goals} G · ${x.assists} A`,
+                    award.award === "BEST_GK" || award.award === "BEST_DF"
+                      ? `${x.cleanSheets} clean sheets`
+                      : `${x.matches} played`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </T>
               </View>
               {on && <Feather name="check" size={px(44)} color={c.gDeep} />}
@@ -176,17 +219,17 @@ export default function VoteAwards() {
       </Note>
       <ButtonPair
         top={30}
-        left={<Outline title="Skip" onPress={() => next(votes)} />}
+        left={<Outline title="Skip" onPress={() => next()} />}
         right={
           <Solid
             title={
               voted
                 ? "Voted"
                 : chosen
-                  ? `Vote ${chosen.name.split(" ")[0]}`
+                  ? `Vote ${personName(chosen.user).split(" ")[0]}`
                   : "Vote"
             }
-            disabled={!chosen || !!voted}
+            disabled={!chosen || !!voted || !award.canVote || loadingAction}
             onPress={vote}
           />
         }

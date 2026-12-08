@@ -1,6 +1,6 @@
 import React from "react";
 import { View } from "react-native";
-import { GroupTable } from "@/components/typings/tournament";
+import { StandingsTable } from "@/components/typings/tournament";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import { Note, Section, T } from "./ui";
 
@@ -9,9 +9,12 @@ const COLS = ["P", "W", "D", "L", "GD", "Pts"];
 // T13 · Group table
 export default function Standings({
   groups,
+  qualify = 0,
   note,
 }: {
-  groups: GroupTable[];
+  groups: StandingsTable[];
+  /** Places that go through (highlighted). */
+  qualify?: number;
   note?: string;
 }) {
   const c = useTournamentColors();
@@ -19,8 +22,8 @@ export default function Standings({
   return (
     <View>
       {groups.map((g) => (
-        <View key={g.name}>
-          <Section title={g.name} />
+        <View key={g.groupKey ?? "table"}>
+          <Section title={g.groupKey ? `Group ${g.groupKey}` : "Table"} />
           <View
             style={{
               flexDirection: "row",
@@ -39,7 +42,7 @@ export default function Standings({
             ))}
           </View>
           {g.rows.map((r, i) => {
-            const through = i < g.qualify;
+            const through = i < qualify;
             return (
               <View
                 key={r.teamId}
@@ -61,21 +64,23 @@ export default function Standings({
                   numberOfLines={1}
                   style={{ flex: 1 }}
                 >
-                  {i + 1}. {r.name}
+                  {r.position}. {r.name}
                 </T>
                 {[
-                  r.p,
-                  r.w,
-                  r.d,
-                  r.l,
-                  r.gd > 0 ? `+${r.gd}` : String(r.gd).replace("-", "−"),
+                  r.played,
+                  r.won,
+                  r.drawn,
+                  r.lost,
+                  r.goalDifference > 0
+                    ? `+${r.goalDifference}`
+                    : String(r.goalDifference).replace("-", "−"),
                 ].map((v, n) => (
                   <T key={n} s={26} c={c.sub} style={cell}>
                     {v}
                   </T>
                 ))}
                 <T s={27} w="700" style={cell}>
-                  {r.pts}
+                  {r.points}
                 </T>
               </View>
             );

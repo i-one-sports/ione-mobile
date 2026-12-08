@@ -89,16 +89,6 @@ export default function HomeScreen() {
     });
   };
 
-  const handleCreateTournaments = (locationId: string) => {
-    if (!requireSignIn("create a tournament")) return;
-    router.push({
-      pathname: "/screens/tournamentform",
-      params: {
-        locationId,
-      },
-    });
-  };
-
   useEffect(() => {
     const query = searchQuery.trim();
     if (!query) {
@@ -520,21 +510,9 @@ export default function HomeScreen() {
               onPress={() => {
                 const item = selectedItem;
                 setSelectedItem(null);
-                if (item) handleCreateTournaments(item.id);
-              }}
-              className="rounded-xl py-3.5 items-center border border-[#e5e5e5] dark:border-[#67F095]"
-            >
-              <ThemedText className="text-[15px] font-semibold">
-                Create Tournament
-              </ThemedText>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => {
-                const item = selectedItem;
-                setSelectedItem(null);
                 if (item) handleSeeBookings(item);
               }}
-              className="rounded-xl py-3.5 items-center mt-2.5 border border-[#e5e5e5] dark:border-[#67F095]"
+              className="rounded-xl py-3.5 items-center border border-[#e5e5e5] dark:border-[#67F095]"
             >
               <ThemedText className="text-[15px] font-semibold">
                 See bookings

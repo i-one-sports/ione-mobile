@@ -40,6 +40,9 @@ interface Props {
   onToggleClock?: () => void;
   onAddMinute?: () => void;
   onResetClock?: () => void;
+  /** Tournaments say "End match" / "Match clock". */
+  endTitle?: string;
+  clockTitle?: string;
 }
 
 // The referee's controls while a set is being played.
@@ -58,6 +61,8 @@ export default function LiveSetView({
   pendingTaps = [],
   canRecordScorers = true,
   clockPaused = false,
+  endTitle = "End Set",
+  clockTitle = "Set clock",
   onToggleClock,
   onAddMinute,
   onResetClock,
@@ -115,7 +120,7 @@ export default function LiveSetView({
           darkColor="#9BA1A6"
           className="text-[14px] font-[500]"
         >
-          Set clock
+          {clockTitle}
         </ThemedText>
         <View className="flex-row gap-[10px]">
           {[
@@ -273,20 +278,31 @@ export default function LiveSetView({
       ) : (
         <View className="mx-[31px] gap-[12px]">
           {canRecordScorers ? (
-            <CustomButton
-              title="Record Goal Scorer"
-              onPress={onRecordGoal}
-              style={{
-                backgroundColor: cardBg,
-                borderWidth: 0,
-                borderRadius: 10,
-                paddingVertical: 18,
-              }}
-              titleStyle={{
-                color: isDark ? "#00FF94" : "#00804A",
-                fontWeight: "700",
-              }}
-            />
+            <>
+              <CustomButton
+                title="Record Goal Scorer"
+                onPress={onRecordGoal}
+                style={{
+                  backgroundColor: cardBg,
+                  borderWidth: 0,
+                  borderRadius: 10,
+                  paddingVertical: 18,
+                }}
+                titleStyle={{
+                  color: isDark ? "#00FF94" : "#00804A",
+                  fontWeight: "700",
+                }}
+              />
+              {/* Referees pressed + after recording the scorer: two goals. */}
+              <ThemedText
+                lightColor="#6D717F"
+                darkColor="#9BA1A6"
+                className="text-center text-[13px] leading-[19px]"
+              >
+                Recording the scorer already adds 1 to the score. Use + only
+                when you don&apos;t know who scored.
+              </ThemedText>
+            </>
           ) : (
             <ThemedText
               lightColor="#6D717F"
@@ -316,7 +332,7 @@ export default function LiveSetView({
             <View className="flex-1">
               <CustomButton
                 primary
-                title="End Set"
+                title={endTitle}
                 onPress={onEndSet}
                 loading={busy}
                 // The end goes only once every queued goal has landed.

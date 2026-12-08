@@ -440,6 +440,26 @@ export default function AdminSettingsScreen() {
           />
         </SettingsSection>
 
+        {/* Tournaments */}
+        <SettingsSection title="Tournaments">
+          <SettingsRow
+            icon="emoji-events"
+            iconColor="#00FF94"
+            label="Tournament Requests"
+            onPress={() => router.push("/admin/tournament-requests")}
+          />
+          <SettingsRow
+            icon="location-city"
+            iconColor="#FF9800"
+            label={
+              location?.city
+                ? `Tournament Settings · ${location.city}`
+                : "Tournament Settings (add your city)"
+            }
+            onPress={() => router.push("/admin/tournament-settings")}
+          />
+        </SettingsSection>
+
         {/* Account */}
         <SettingsSection title="Account">
           <SettingsRow

@@ -21,6 +21,8 @@ export interface QueuedTap {
   /** The scoreVersion the referee's screen implied when they tapped. */
   expectedScoreVersion: number;
   queuedAt: number;
+  /** "tournament": sent to /tournament-matches/... Unset: a session match. */
+  scope?: "tournament";
 }
 
 interface State {

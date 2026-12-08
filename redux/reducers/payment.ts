@@ -4,12 +4,10 @@ import {
   cancelSessionCheckout,
   getAllMembersPaymentStatus,
   getMySessionPayment,
-  getTournamentPaymentStatus,
   getWalletBalance,
   getMyWalletBalance,
   getWalletTransactions,
   initSessionPayment,
-  initTournamentPayment,
   initWalletFund,
   withdrawFunds,
   initBankAccount,
@@ -23,7 +21,6 @@ import {
   AllMembersPaymentStatus,
   InitPaymentResponse,
   SessionPaymentStatus,
-  TournamentPaymentStatus,
   WalletBalance,
   WalletTransaction,
   WithdrawFundsResponse,
@@ -45,7 +42,6 @@ interface PaymentState {
   initData: InitPaymentResponse | null;
   mySessionPayment: SessionPaymentStatus | null;
   allMembersStatus: AllMembersPaymentStatus | null;
-  tournamentPayment: TournamentPaymentStatus | null;
   walletBalance: WalletBalance | null;
   myWalletBalance: WalletBalance | null;
   walletTransactions: WalletTransaction[];
@@ -84,7 +80,6 @@ const initialState: PaymentState = {
   initData: null,
   mySessionPayment: null,
   allMembersStatus: null,
-  tournamentPayment: null,
   walletBalance: null,
   myWalletBalance: null,
   walletTransactions: [],
@@ -174,29 +169,6 @@ const paymentSlice = createSlice({
       getAllMembersPaymentStatus.fulfilled,
       (state, { payload }) => {
         state.allMembersStatus = payload;
-      },
-    );
-
-    // Init tournament
-    builder
-      .addCase(initTournamentPayment.pending, (state) => {
-        state.loadingInit = true;
-        state.errorInit = null;
-      })
-      .addCase(initTournamentPayment.fulfilled, (state, { payload }) => {
-        state.loadingInit = false;
-        state.initData = payload;
-      })
-      .addCase(initTournamentPayment.rejected, (state, action) => {
-        state.loadingInit = false;
-        state.errorInit = action.payload?.msg ?? "Failed to initialise payment";
-      });
-
-    // Tournament payment status
-    builder.addCase(
-      getTournamentPaymentStatus.fulfilled,
-      (state, { payload }) => {
-        state.tournamentPayment = payload;
       },
     );
 

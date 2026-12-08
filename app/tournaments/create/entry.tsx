@@ -1,7 +1,6 @@
 import React from "react";
 import { TextInput, View } from "react-native";
 import { router } from "expo-router";
-import { useCreateDraft } from "@/components/tournaments/CreateDraft";
 import {
   ButtonPair,
   DateField,
@@ -21,39 +20,76 @@ import {
   T,
   TrophyIcon,
 } from "@/components/tournaments/ui";
-import { FeeMode } from "@/components/typings/tournament";
-import { demoPitches } from "@/constants/tournamentSample";
-import { fonts, px, useTournamentColors } from "@/constants/tournamentTheme";
-import { budget, fDayTime, naira } from "@/utils/tournament";
+import {
+  TournamentCreateForm,
+  TournamentFeeMode,
+} from "@/components/typings/tournament";
+import { createTournament, submitTournament } from "@/api/tournamentsThunk";
+import {
+  resetTournamentDraft,
+  setTournamentDraft,
+} from "@/redux/reducers/tournaments";
+import { useAppDispatch, useAppSelector } from "@/redux/store";
+import { px, useTournamentColors } from "@/constants/tournamentTheme";
+import {
+  atMinute,
+  budget,
+  commas,
+  fDayTime,
+  naira,
+  prizeProblem,
+  showError,
+  toCreatePayload,
+} from "@/utils/tournament";
 
-const FEES: { value: FeeMode; label: string }[] = [
+const FEES: { value: TournamentFeeMode; label: string }[] = [
   { value: "FREE", label: "Free" },
-  { value: "PER_PLAYER", label: "Per player" },
   { value: "PER_TEAM", label: "Per team" },
 ];
-const commas = (typed: string) => {
-  const n = parseInt(typed.replace(/\D/g, ""), 10);
-  return n ? n.toLocaleString("en-US") : "";
-};
+const TWO_HOURS = 2 * 3600 * 1000;
 
 // T04 · Create · Entry & prizes
 export default function Entry() {
   const c = useTournamentColors();
-  const { draft: d, set } = useCreateDraft();
-  const b = budget(
-    d,
-    demoPitches.filter((p) => d.pitchIds.includes(p._id)).map((p) => p.rate),
-  );
-  const perTeam = d.feeMode === "PER_TEAM";
+  const dispatch = useAppDispatch();
+  const d = useAppSelector((s) => s.tournaments.draft);
+  const { loadingAction } = useAppSelector((s) => s.tournaments);
+  const set = (change: Partial<TournamentCreateForm>) =>
+    dispatch(setTournamentDraft(change));
+  const b = budget(d);
   const potLabel =
     d.feeMode === "FREE"
       ? "Entry pot"
-      : `Entry pot (${perTeam ? `${d.teamCount} teams` : `${b.players} players`} × ${naira(b.fee)})`;
-  const ready = d.feeMode === "FREE" || b.fee > 0;
+      : `Entry pot (${d.teamCount} teams × ${naira(b.fee)})`;
+
+  const kickOff = atMinute(d.date, d.start).valueOf();
+  const closes = new Date(d.closesAt).getTime();
+  const problem =
+    d.feeMode === "PER_TEAM" && b.fee < 100 * 100
+      ? "The team fee must be at least ₦100"
+      : closes > kickOff - TWO_HOURS
+        ? "Entries must close at least 2 hours before kick-off"
+        : closes <= Date.now()
+          ? "Entries must close in the future"
+          : prizeProblem(d);
+
+  const send = async () => {
+    try {
+      const created = await dispatch(
+        createTournament(toCreatePayload(d)),
+      ).unwrap();
+      await dispatch(submitTournament(created._id)).unwrap();
+      dispatch(resetTournamentDraft());
+      router.dismissTo("/(tabs)/tournaments");
+      router.push(`/tournaments/${created._id}`);
+    } catch (e) {
+      showError(e, "Couldn't create the tournament");
+    }
+  };
 
   const prize = (
     label: string,
-    key: "champions" | "runnersUp",
+    key: "champions" | "runnersUp" | "third",
     color: string,
   ) => (
     <Row style={{ minHeight: px(87) }}>
@@ -76,7 +112,7 @@ export default function Entry() {
           minWidth: px(60),
           textAlign: "right",
           color: c.ink,
-          fontFamily: fonts["600"],
+          fontWeight: "600",
           fontSize: px(29),
         }}
       />
@@ -98,7 +134,7 @@ export default function Entry() {
         {d.feeMode !== "FREE" && (
           <View style={{ flex: 1 }}>
             <Field
-              label={perTeam ? "Amount per team" : "Amount per player"}
+              label="Amount per team"
               prefix="₦"
               keyboardType="number-pad"
               placeholder="0"
@@ -110,9 +146,9 @@ export default function Entry() {
         <View style={{ flex: 1 }}>
           <DateField
             label="Entries close"
-            value={new Date(d.closeAt)}
-            text={fDayTime(d.closeAt)}
-            onChange={(x) => set({ closeAt: x.toISOString() })}
+            value={new Date(d.closesAt)}
+            text={fDayTime(d.closesAt)}
+            onChange={(x) => set({ closesAt: x.toISOString() })}
           />
         </View>
       </View>
@@ -144,10 +180,10 @@ export default function Entry() {
       <Section title="Prizes" />
       {prize("Champions", "champions", c.gDeep)}
       {prize("Runners-up", "runnersUp", c.sub)}
+      {prize("Third place", "third", c.sub)}
       <Note top={0}>
-        Fees are held by i-One. Pitch owners are paid when entries close, prizes
-        go to the winning captain after the final, and the rest goes to your
-        wallet.
+        {problem ??
+          "Entry fees are held by i-One and reach your wallet when you confirm the teams. You pay pitch hire and prizes yourself. Leave prizes empty for a trophy."}
       </Note>
       <ButtonPair
         top={28}
@@ -155,8 +191,8 @@ export default function Entry() {
         right={
           <Solid
             title="Send for approval"
-            disabled={!ready}
-            onPress={() => router.dismissTo("/(tabs)/tournaments")}
+            disabled={!!problem || loadingAction}
+            onPress={send}
           />
         }
       />

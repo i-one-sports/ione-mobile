@@ -347,8 +347,6 @@ function AppNavigator() {
       <Stack.Screen name="stats" />
       <Stack.Screen name="allfixtures" />
       <Stack.Screen name="fixtureDetails" />
-      <Stack.Screen name="tournamentdetail" />
-      <Stack.Screen name="tournamentteam" />
       <Stack.Screen name="teamboxes" />
       <Stack.Screen name="view-assigned-set" /> */}
       </Stack>

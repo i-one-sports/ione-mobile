@@ -68,12 +68,6 @@ export interface SessionPaymentStatus {
   expiresAt: string;
 }
 
-export interface TournamentPaymentStatus {
-  status: PaymentStatus;
-  amount: number;
-  paidAt: string | null;
-}
-
 /** GET /wallet/session/:sessionId/payment-status */
 export interface AllMembersPaymentStatus {
   totalPayments: number;

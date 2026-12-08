@@ -1,29 +1,81 @@
-import React, { ReactNode, useState } from "react";
-import { Alert, TouchableOpacity, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import React, { ReactNode, useEffect, useState } from "react";
+import { ActivityIndicator, Alert, TouchableOpacity, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { Toast } from "toastify-react-native";
 import {
   Banner,
   DateField,
-  goBack,
   Note,
   Radio,
   Screen,
   Solid,
   T,
 } from "@/components/tournaments/ui";
-import { demoTournament } from "@/constants/tournamentSample";
+import {
+  cancelTournament,
+  extendEntries,
+  fetchTournament,
+} from "@/api/tournamentsThunk";
+import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
-import { fDayTime, naira } from "@/utils/tournament";
+import {
+  fCountdown,
+  fDayTime,
+  naira,
+  plural,
+  showError,
+} from "@/utils/tournament";
+
+const TWO_HOURS = 2 * 3600 * 1000;
 
 type Choice = "extend" | "cancel";
 
 // T10 · Not full at deadline
 export default function Deadline() {
   const c = useTournamentColors();
-  useLocalSearchParams<{ id: string }>();
-  const t = demoTournament("demo-short");
+  const dispatch = useAppDispatch();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const t = useAppSelector((s) => s.tournaments.byId[id]);
+  const teams = useAppSelector((s) => s.tournaments.teams[id]) ?? [];
+  const { loadingAction } = useAppSelector((s) => s.tournaments);
   const [choice, setChoice] = useState<Choice>("extend");
-  const [closeAt, setCloseAt] = useState(new Date("2026-11-20T18:00"));
+  const [closeAt, setCloseAt] = useState<Date | null>(null);
+
+  useEffect(() => {
+    dispatch(fetchTournament(id));
+  }, [dispatch, id]);
+
+  if (!t)
+    return (
+      <Screen title="What next?">
+        <ActivityIndicator color={c.g} style={{ marginTop: px(120) }} />
+      </Screen>
+    );
+
+  // Latest allowed: 2 hours before the first match.
+  const latest = new Date(new Date(t.startsAt).getTime() - TWO_HOURS);
+  const picked =
+    closeAt ??
+    new Date(Math.min(Date.now() + 24 * 3600 * 1000, latest.getTime()));
+  const tooLate = picked.getTime() > latest.getTime();
+  const past = picked.getTime() <= Date.now();
+  const paying = teams.filter(
+    (x) => (x.status === "FORMING" || x.status === "READY") && x.pool.paid > 0,
+  );
+  const refund = paying.reduce((sum, x) => sum + x.pool.paid, 0);
+  const decideIn = t.decisionDeadline
+    ? new Date(t.decisionDeadline).getTime() - Date.now()
+    : 0;
+
+  const extend = () =>
+    dispatch(extendEntries({ id, closesAt: picked.toISOString() }))
+      .unwrap()
+      .then(() => {
+        Toast.show({ type: "success", text1: "Entries are open again" });
+        dispatch(fetchTournament(id));
+        router.back();
+      })
+      .catch((e) => showError(e, "Couldn't extend the deadline"));
 
   const option = (
     value: Choice,
@@ -68,7 +120,17 @@ export default function Deadline() {
       "Everyone is refunded and the pitch bookings are released.",
       [
         { text: "Keep it", style: "cancel" },
-        { text: "Cancel and refund", style: "destructive", onPress: goBack },
+        {
+          text: "Cancel and refund",
+          style: "destructive",
+          onPress: () =>
+            dispatch(
+              cancelTournament({ id, reason: "Not enough teams entered" }),
+            )
+              .unwrap()
+              .then(() => router.dismissTo("/(tabs)/tournaments"))
+              .catch((e) => showError(e, "Couldn't cancel")),
+        },
       ],
     );
 
@@ -80,8 +142,12 @@ export default function Deadline() {
       banner={
         <Banner
           amber
-          title={`Entries closed: ${t.registeredTeams} of ${t.teamCount} teams`}
-          text={`Not enough teams to start ${t.name}`}
+          title={`Entries closed: ${t.teamsRegistered} of ${t.teamCount} teams`}
+          text={
+            decideIn > 0
+              ? `Decide within ${fCountdown(decideIn)}, or it's cancelled and everyone is refunded`
+              : `Not enough teams to start ${t.name}`
+          }
         />
       }
     >
@@ -94,24 +160,31 @@ export default function Deadline() {
             <DateField
               label="New closing date"
               icon
-              value={closeAt}
-              text={fDayTime(closeAt.toISOString())}
+              value={picked}
+              text={fDayTime(picked.toISOString())}
               onChange={setCloseAt}
             />
             <Note top={20}>
-              Must be before the tournament starts. Entrants are notified.
+              {tooLate
+                ? `Too late: entries must close by ${fDayTime(latest.toISOString())}, 2 hours before the first match.`
+                : past
+                  ? "Pick a time in the future."
+                  : "At least 2 hours before the first match. Entrants are notified."}
             </Note>
           </View>,
         )}
         {option(
           "cancel",
           "Cancel and refund everyone",
-          `${t.refund?.players} players refunded ${naira(t.refund?.total)} in total. Pitch bookings are released.`,
+          refund
+            ? `${plural(paying.length, "team", "teams")} refunded ${naira(refund)} in total (card fees aren't refundable). Pitch bookings are released.`
+            : "Nobody has paid yet. Pitch bookings are released.",
         )}
       </View>
       <Solid
         title={choice === "extend" ? "Extend deadline" : "Cancel and refund"}
-        onPress={choice === "extend" ? goBack : cancelAll}
+        disabled={loadingAction || (choice === "extend" && (tooLate || past))}
+        onPress={choice === "extend" ? extend : cancelAll}
         style={{ marginTop: px(48) }}
       />
     </Screen>

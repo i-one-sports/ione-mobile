@@ -259,3 +259,33 @@ export const getLocationTeamStatus = createAsyncThunk<
     return result;
   },
 );
+
+// Which city the pitch is in. Tournaments are listed by city, so a pitch
+// needs one before organisers can book it for a tournament.
+export const updatePitchCity = createAsyncThunk<
+  { message: string; city: string | null },
+  { locationId: string; city: string },
+  AsyncThunkConfig
+>("/location/city", async ({ locationId, city }, thunkAPI) =>
+  apiCall(
+    axiosInstance.patch(`/location/${locationId}/city`, { city }),
+    thunkAPI,
+  ),
+);
+
+// The tournament hire price in kobo per hour (null clears it). Display only:
+// organisers see it and pay the owner directly.
+export const updateTournamentPricing = createAsyncThunk<
+  { message: string; tournamentHirePerHour: number | null },
+  { locationId: string; tournamentHirePerHour: number | null },
+  AsyncThunkConfig
+>(
+  "/location/tournament-pricing",
+  async ({ locationId, tournamentHirePerHour }, thunkAPI) =>
+    apiCall(
+      axiosInstance.patch(`/location/${locationId}/tournament-pricing`, {
+        tournamentHirePerHour,
+      }),
+      thunkAPI,
+    ),
+);

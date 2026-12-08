@@ -1,68 +1,67 @@
-import { Dimensions, useColorScheme } from "react-native";
+import { useColorScheme } from "react-native";
 
-// The design board's phones are 900px wide. px() turns a board measurement
-// into points for this phone, so spacing keeps the board's proportions.
-const WIDTH = Math.min(Dimensions.get("window").width, 430);
-export const px = (n: number) => Math.round((n * WIDTH * 2) / 900) / 2;
+// The tournament screens were drawn on a 900px design board. px() turns a
+// board measurement into a fixed point size (the same on every phone), so
+// the screens line up with the rest of the app's fixed sizes: body text
+// 13–14, secondary 11–12, headings 17–22.
+export const px = (n: number) => Math.round(n * 0.47 * 2) / 2;
 
-export const fonts = {
-  "400": "Poppins_400Regular",
-  "500": "Poppins_500Medium",
-  "600": "Poppins_600SemiBold",
-  "700": "Poppins_700Bold",
-} as const;
-export type Weight = keyof typeof fonts;
+/** The app uses the system font; weights only. */
+export type Weight = "400" | "500" | "600" | "700";
 
+// The app's palette (session, wallet and payment screens): accent #00FF94
+// (#00cc77 for green text on white), cards #F9FAFB / #111 with #F0F0F0 /
+// #222 borders, muted text #999 / #666, mint panels #EDFFF8 / #0D1F17.
 const light = {
-  g: "#1EEC93",
-  gDeep: "#0B9B5C",
-  mint: "#F1FDF7",
-  mintTag: "#D2F8E6",
-  row: "#EBFBF3",
-  rowLine: "#9FEFC8",
-  ink: "#141414",
-  onG: "#141414",
-  sub: "#7A7F87",
-  line: "#E7ECEA",
+  g: "#00FF94",
+  gDeep: "#00cc77",
+  mint: "#EDFFF8",
+  mintTag: "#D4FFF0",
+  row: "#F9FAFB",
+  rowLine: "#F0F0F0",
+  ink: "#111111",
+  onG: "#000000",
+  sub: "#999999",
+  line: "#F0F0F0",
   bg: "#FFFFFF",
   card: "#FFFFFF",
-  seg: "#EDF2F0",
+  seg: "#F0F0F0",
   segOn: "#FFFFFF",
-  chip: "#E4E6E8",
-  block: "#141414",
-  red: "#E5484D",
-  amber: "#E9AE4B",
-  amberBg: "#FFF6E8",
+  chip: "#F0F0F0",
+  block: "#111111",
+  red: "#FF3B30",
+  amber: "#F59E0B",
+  amberBg: "#FFF7E6",
   redBg: "#FDECEC",
-  banner: "#EDF7F0",
-  bannerLine: "#43B75D",
+  banner: "#EDFFF8",
+  bannerLine: "#00FF94",
 };
 
 export type TournamentColors = typeof light;
 
 export const tournamentDark: TournamentColors = {
-  g: "#1EEC93",
-  gDeep: "#1EEC93",
-  mint: "#07130D",
-  mintTag: "#123A28",
-  row: "#0D1F17",
-  rowLine: "#1F6F4A",
-  ink: "#F5F5F5",
-  onG: "#141414",
-  sub: "#9BA1A6",
-  line: "#2A2E2C",
+  g: "#00FF94",
+  gDeep: "#00FF94",
+  mint: "#0D1F17",
+  mintTag: "#0D3B26",
+  row: "#111111",
+  rowLine: "#222222",
+  ink: "#FFFFFF",
+  onG: "#000000",
+  sub: "#666666",
+  line: "#222222",
   bg: "#000000",
-  card: "#151918",
-  seg: "#161A18",
-  segOn: "#2A302D",
-  chip: "#22282A",
-  block: "#1C2421",
-  red: "#FF6B6F",
-  amber: "#B58328",
+  card: "#111111",
+  seg: "#111111",
+  segOn: "#222222",
+  chip: "#222222",
+  block: "#111111",
+  red: "#FF453A",
+  amber: "#F59E0B",
   amberBg: "#2A2210",
   redBg: "#2B1212",
   banner: "#0D1F17",
-  bannerLine: "#2E8B4A",
+  bannerLine: "#00FF94",
 };
 
 export const useTournamentColors = (): TournamentColors =>
