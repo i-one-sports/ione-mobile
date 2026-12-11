@@ -15,13 +15,14 @@ import {
 } from "react-native";
 
 const STATUS: Record<string, { label: string; light: string; dark: string }> = {
-  PENDING: { label: "Needs answer", light: "#FFF7E6", dark: "#2A2210" },
+  // Also while a suggestion waits for the organiser.
+  PENDING: { label: "Waiting", light: "#FFF7E6", dark: "#2A2210" },
   APPROVED: { label: "Approved", light: "#D4FFF0", dark: "#0D3B26" },
   DECLINED: { label: "Declined", light: "#F0F0F0", dark: "#222" },
 };
 
-// Owner: tournament booking requests for my pitch. Tap one to approve or
-// decline (the T05 sheet).
+// Owner: tournament booking requests for my pitch. Tap one to answer each
+// day: approve, decline or suggest other hours (TL03).
 export default function AdminTournamentRequestsScreen() {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === "dark";
@@ -106,7 +107,12 @@ export default function AdminTournamentRequestsScreen() {
             </View>
           ) : (
             sorted.map((b) => {
-              const day = b.tournament.days[0];
+              // The days asked at this pitch, not the whole tournament's.
+              const days = b.days?.length ? b.days : b.tournament.days;
+              const day = days[0];
+              const waiting = (b.days ?? []).filter(
+                (d) => d.status === "PENDING",
+              ).length;
               const status = STATUS[b.status] ?? STATUS.DECLINED;
               return (
                 <TouchableOpacity
@@ -158,8 +164,9 @@ export default function AdminTournamentRequestsScreen() {
                     {day
                       ? `${fDay(day.startsAt)} · ${fWindowLong(day.startsAt, day.endsAt)}`
                       : "Date TBC"}
-                    {b.tournament.days.length > 1
-                      ? ` (+${b.tournament.days.length - 1} more days)`
+                    {days.length > 1 ? ` (+${days.length - 1} more days)` : ""}
+                    {waiting && waiting < days.length
+                      ? ` · ${waiting} to answer`
                       : ""}
                   </ThemedText>
                   <ThemedText

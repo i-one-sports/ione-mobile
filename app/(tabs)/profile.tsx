@@ -266,46 +266,6 @@ function ProfileScreen() {
           </ThemedText>
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <TouchableOpacity
-              onPress={() => router.push("/stats")}
-              style={{
-                backgroundColor: `${accent}20`,
-                borderRadius: 20,
-                paddingHorizontal: 14,
-                paddingVertical: 7,
-                borderWidth: 1,
-                borderColor: `${accent}44`,
-              }}
-            >
-              <ThemedText
-                lightColor={accent}
-                darkColor={accent}
-                style={{ fontSize: 12, fontWeight: "600" }}
-              >
-                Stats
-              </ThemedText>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => router.push("/my-passes")}
-              style={{
-                backgroundColor: `${accent}20`,
-                borderRadius: 20,
-                paddingHorizontal: 14,
-                paddingVertical: 7,
-                borderWidth: 1,
-                borderColor: `${accent}44`,
-              }}
-            >
-              <ThemedText
-                lightColor={accent}
-                darkColor={accent}
-                style={{ fontSize: 12, fontWeight: "600" }}
-              >
-                Passes
-              </ThemedText>
-            </TouchableOpacity>
-
             <View
               style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
             >
@@ -346,6 +306,77 @@ function ProfileScreen() {
               </TouchableOpacity>
             </View>
           </View>
+        </View>
+
+        {/* Shortcuts, on their own row so the header doesn't crowd. */}
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: 10,
+            paddingHorizontal: 35,
+            paddingBottom: 12,
+          }}
+        >
+          <TouchableOpacity
+            onPress={() => router.push("/stats")}
+            style={{
+              backgroundColor: `${accent}20`,
+              borderRadius: 20,
+              paddingHorizontal: 14,
+              paddingVertical: 7,
+              borderWidth: 1,
+              borderColor: `${accent}44`,
+            }}
+          >
+            <ThemedText
+              lightColor={accent}
+              darkColor={accent}
+              style={{ fontSize: 12, fontWeight: "600" }}
+            >
+              Stats
+            </ThemedText>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => router.push("/my-passes")}
+            style={{
+              backgroundColor: `${accent}20`,
+              borderRadius: 20,
+              paddingHorizontal: 14,
+              paddingVertical: 7,
+              borderWidth: 1,
+              borderColor: `${accent}44`,
+            }}
+          >
+            <ThemedText
+              lightColor={accent}
+              darkColor={accent}
+              style={{ fontSize: 12, fontWeight: "600" }}
+            >
+              Passes
+            </ThemedText>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => router.push("/teams")}
+            style={{
+              backgroundColor: `${accent}20`,
+              borderRadius: 20,
+              paddingHorizontal: 14,
+              paddingVertical: 7,
+              borderWidth: 1,
+              borderColor: `${accent}44`,
+            }}
+          >
+            <ThemedText
+              lightColor={accent}
+              darkColor={accent}
+              style={{ fontSize: 12, fontWeight: "600" }}
+            >
+              Teams
+            </ThemedText>
+          </TouchableOpacity>
         </View>
 
         <ScrollView

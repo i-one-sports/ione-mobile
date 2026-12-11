@@ -3,6 +3,7 @@ import apiCall from "./apiCall";
 import axiosInstance from "./axios";
 import { AsyncThunkConfig } from "@/components/typings/api";
 import {
+  BookingDayDecision,
   BookingDecisionResponse,
   BracketResponse,
   CreateTournamentPayload,
@@ -18,6 +19,7 @@ import {
   PublishScheduleResponse,
   StandingsResponse,
   TeamSummary,
+  TournamentDay,
   TournamentDetail,
   TournamentEstimate,
   TournamentListQuery,
@@ -32,6 +34,7 @@ import {
   TeamSide,
   TournamentMatchDetail,
   TournamentPlayerStats,
+  PitchAvailability,
 } from "@/components/typings/tournament";
 
 // Tournaments (backend src/tournaments). Paths have no /i-one prefix: it's
@@ -148,7 +151,8 @@ export const approveTournamentBooking = createAsyncThunk<
   ),
 );
 
-// Declining sends the tournament back to DRAFT for the organiser to swap pitch.
+// "Decline all": every waiting day declined. The tournament stays waiting
+// for approval; the organiser decides what to do about the freed days.
 export const declineTournamentBooking = createAsyncThunk<
   BookingDecisionResponse,
   { bookingId: string; reason?: string },
@@ -163,41 +167,104 @@ export const declineTournamentBooking = createAsyncThunk<
   ),
 );
 
-// ─── Teams (T06, T07) ──────────────────────────────────────────────────────
+// TL03: answer every day still waiting, each approve / decline / suggest.
+export const decideTournamentBooking = createAsyncThunk<
+  BookingDecisionResponse,
+  { bookingId: string; days: BookingDayDecision[] },
+  AsyncThunkConfig
+>("tournaments/decideBooking", async ({ bookingId, days }, thunkAPI) =>
+  apiCall(
+    axiosInstance.post(`/pitch-owner/tournament-bookings/${bookingId}/decide`, {
+      days,
+    }),
+    thunkAPI,
+  ),
+);
+
+// ─── Per-day approvals: the organiser's side ───────────────────────────────
+
+// Accept (agreed at the owner's hours) or turn down (declined and freed)
+// the hours owners suggested. Entries open if nothing is left waiting and
+// every match fits.
+export const answerSuggestions = createAsyncThunk<
+  TournamentDetail,
+  {
+    id: string;
+    responses: { bookingId: string; date: string; accept: boolean }[];
+  },
+  AsyncThunkConfig
+>("tournaments/suggestions", async ({ id, responses }, thunkAPI) =>
+  apiCall(
+    axiosInstance.post(`/tournaments/${id}/suggestions`, { responses }),
+    thunkAPI,
+  ),
+);
+
+// Ask a pitch for more days, e.g. to cover a day another owner declined.
+// A pitch already in the tournament gets the days added.
+export const askAnotherPitch = createAsyncThunk<
+  TournamentDetail,
+  { id: string; locationId: string; days: TournamentDay[] },
+  AsyncThunkConfig
+>("tournaments/askPitch", async ({ id, locationId, days }, thunkAPI) =>
+  apiCall(
+    axiosInstance.post(`/tournaments/${id}/pitches`, { locationId, days }),
+    thunkAPI,
+  ),
+);
+
+// Back to DRAFT: every hold released. Answers are kept if the same pitch,
+// date and hours are sent again.
+export const withdrawTournament = createAsyncThunk<
+  TournamentDetail,
+  string,
+  AsyncThunkConfig
+>("tournaments/withdraw", async (id, thunkAPI) =>
+  apiCall(axiosInstance.post(`/tournaments/${id}/withdraw`), thunkAPI),
+);
+
+// ─── Team entries (TM06–TM08) ───────────────────────────────────────────────
+// A team (see teamsThunk) enters a tournament as an entry: its squad, status
+// and entry-fee pool for that tournament. Only the team's captain enters it.
 
 export const fetchTournamentTeams = createAsyncThunk<
   TeamSummary[],
   string,
   AsyncThunkConfig
 >("tournaments/teams", async (id, thunkAPI) =>
-  apiCall(axiosInstance.get(`/tournaments/${id}/teams`), thunkAPI),
+  apiCall(axiosInstance.get(`/tournaments/${id}/entries`), thunkAPI),
 );
 
-// 404 when I'm not in a team: the reducer stores null, not an error.
+// 404 when I'm not in a squad here: the reducer stores null, not an error.
 export const fetchMyTeam = createAsyncThunk<MyTeam, string, AsyncThunkConfig>(
   "tournaments/myTeam",
   async (id, thunkAPI) =>
-    apiCall(axiosInstance.get(`/tournaments/${id}/teams/mine`), thunkAPI),
+    apiCall(axiosInstance.get(`/tournaments/${id}/entries/mine`), thunkAPI),
 );
 
-// POST /tournaments/:id/teams — captain registers; returns the team code.
-export const registerTeam = createAsyncThunk<
+// Captain enters their team with a squad picked from its players (TM07).
+// 409 PLAYER_IN_OTHER_ENTRY names anyone already in another team here.
+export const enterTournament = createAsyncThunk<
   MyTeam,
-  { id: string; name: string },
+  { id: string; teamId: string; playerIds: string[] },
   AsyncThunkConfig
->("tournaments/registerTeam", async ({ id, name }, thunkAPI) =>
-  apiCall(axiosInstance.post(`/tournaments/${id}/teams`, { name }), thunkAPI),
-);
-
-// POST /tournaments/:id/teams/join — with the code the captain shared.
-export const joinTeam = createAsyncThunk<
-  MyTeam,
-  { id: string; code: string },
-  AsyncThunkConfig
->("tournaments/joinTeam", async ({ id, code }, thunkAPI) =>
+>("tournaments/enter", async ({ id, teamId, playerIds }, thunkAPI) =>
   apiCall(
-    axiosInstance.post(`/tournaments/${id}/teams/join`, {
-      code: code.trim().toUpperCase(),
+    axiosInstance.post(`/tournaments/${id}/entries`, { teamId, playerIds }),
+    thunkAPI,
+  ),
+);
+
+// Captain, until entries close. Removes first, then adds.
+export const updateEntrySquad = createAsyncThunk<
+  MyTeam,
+  { id: string; entryId: string; add: string[]; remove: string[] },
+  AsyncThunkConfig
+>("tournaments/squad", async ({ id, entryId, add, remove }, thunkAPI) =>
+  apiCall(
+    axiosInstance.patch(`/tournaments/${id}/entries/${entryId}/squad`, {
+      add,
+      remove,
     }),
     thunkAPI,
   ),
@@ -207,12 +274,12 @@ export const joinTeam = createAsyncThunk<
 // stays in the team's pot. The captain can't leave: they withdraw the team.
 export const removeTeamPlayer = createAsyncThunk<
   unknown,
-  { id: string; teamId: string; userId: string },
+  { id: string; entryId: string; userId: string },
   AsyncThunkConfig
->("tournaments/removePlayer", async ({ id, teamId, userId }, thunkAPI) =>
+>("tournaments/removePlayer", async ({ id, entryId, userId }, thunkAPI) =>
   apiCall(
     axiosInstance.delete(
-      `/tournaments/${id}/teams/${teamId}/players/${userId}`,
+      `/tournaments/${id}/entries/${entryId}/players/${userId}`,
     ),
     thunkAPI,
   ),
@@ -222,10 +289,13 @@ export const removeTeamPlayer = createAsyncThunk<
 // (commission and card fees kept).
 export const withdrawTeam = createAsyncThunk<
   unknown,
-  { id: string; teamId: string },
+  { id: string; entryId: string },
   AsyncThunkConfig
->("tournaments/withdrawTeam", async ({ id, teamId }, thunkAPI) =>
-  apiCall(axiosInstance.delete(`/tournaments/${id}/teams/${teamId}`), thunkAPI),
+>("tournaments/withdrawTeam", async ({ id, entryId }, thunkAPI) =>
+  apiCall(
+    axiosInstance.delete(`/tournaments/${id}/entries/${entryId}`),
+    thunkAPI,
+  ),
 );
 
 // ─── Entry fee ─────────────────────────────────────────────────────────────
@@ -233,11 +303,11 @@ export const withdrawTeam = createAsyncThunk<
 // What paying `amount` (default: everything left) costs by wallet and card.
 export const fetchEntryQuote = createAsyncThunk<
   EntryQuote,
-  { id: string; teamId: string; amount?: number },
+  { id: string; entryId: string; amount?: number },
   AsyncThunkConfig
->("tournaments/entryQuote", async ({ id, teamId, amount }, thunkAPI) =>
+>("tournaments/entryQuote", async ({ id, entryId, amount }, thunkAPI) =>
   apiCall(
-    axiosInstance.get(`/tournaments/${id}/teams/${teamId}/pay/quote`, {
+    axiosInstance.get(`/tournaments/${id}/entries/${entryId}/pay/quote`, {
       params: amount ? { amount } : {},
     }),
     thunkAPI,
@@ -251,14 +321,14 @@ export const payEntry = createAsyncThunk<
   EntryPaymentOutcome,
   {
     id: string;
-    teamId: string;
+    entryId: string;
     method: TournamentPaymentMethod;
     amount?: number;
   },
   AsyncThunkConfig
->("tournaments/payEntry", async ({ id, teamId, method, amount }, thunkAPI) =>
+>("tournaments/payEntry", async ({ id, entryId, method, amount }, thunkAPI) =>
   apiCall(
-    axiosInstance.post(`/tournaments/${id}/teams/${teamId}/pay`, {
+    axiosInstance.post(`/tournaments/${id}/entries/${entryId}/pay`, {
       method,
       ...(amount ? { amount } : {}),
     }),
@@ -294,7 +364,7 @@ export const confirmTeams = createAsyncThunk<
   string,
   AsyncThunkConfig
 >("tournaments/confirmTeams", async (id, thunkAPI) =>
-  apiCall(axiosInstance.post(`/tournaments/${id}/teams/confirm`), thunkAPI),
+  apiCall(axiosInstance.post(`/tournaments/${id}/entries/confirm`), thunkAPI),
 );
 
 // ─── Fixtures (PR 3a) ──────────────────────────────────────────────────────
@@ -641,3 +711,34 @@ export const fetchTournamentStats = createAsyncThunk<
 >("tournaments/stats", async (id, thunkAPI) =>
   apiCall(axiosInstance.get(`/tournaments/${id}/stats`), thunkAPI),
 );
+
+// ─── Pitch calendar (T03) ──────────────────────────────────────────────────
+
+// A month of a pitch's busy times (sessions, tournaments). The app decides
+// free / partly booked / clash. Display only: submit checks again.
+// excludeTournament (its organiser only): leaves that tournament's own holds
+// out, so its approved days don't show as clashes. Not cached on the server.
+export const fetchPitchAvailability = createAsyncThunk<
+  PitchAvailability,
+  { locationId: string; month: string; excludeTournament?: string },
+  AsyncThunkConfig
+>(
+  "tournaments/pitchAvailability",
+  async ({ locationId, month, excludeTournament }, thunkAPI) =>
+    apiCall(
+      axiosInstance.get(`/location/${locationId}/availability`, {
+        params: { month, ...(excludeTournament && { excludeTournament }) },
+      }),
+      thunkAPI,
+    ),
+);
+
+/** Where an availability month is stored in the slice. */
+export const availabilityKey = (
+  locationId: string,
+  month: string,
+  excludeTournament?: string,
+) =>
+  excludeTournament
+    ? `${locationId}:${month}:${excludeTournament}`
+    : `${locationId}:${month}`;

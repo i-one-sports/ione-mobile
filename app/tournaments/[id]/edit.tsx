@@ -101,8 +101,8 @@ export default function EditTournament() {
       </Screen>
     );
 
-  // Dates can only change in a draft, and only for a one-day tournament
-  // (multi-day ones aren't created from the app).
+  // Dates can only change in a draft, and here only for a one-day
+  // tournament. A range keeps its days (cancel and create again to change).
   const editDates = t.status === "DRAFT" && t.days.length === 1;
   const day = t.days[0];
   const kickOff = date ? atMinute(date, start).valueOf() : 0;
@@ -133,8 +133,16 @@ export default function EditTournament() {
           name: name.trim(),
           description: description.trim(),
           prize: prizeOf(prize),
+          // Every pitch moves to the new day (pitches replace the bookings).
           ...(datesChanged && {
-            days: [{ date, startTime: hhmm(start), mustFinishBy: hhmm(end) }],
+            pitches: t.pitches
+              .filter((p) => p.status !== "DECLINED")
+              .map((p) => ({
+                locationId: p.locationId,
+                days: [
+                  { date, startTime: hhmm(start), mustFinishBy: hhmm(end) },
+                ],
+              })),
           }),
           ...((datesChanged || closesChanged) && {
             entry: { ...t.entry, closesAt: new Date(closesAt).toISOString() },

@@ -23,8 +23,9 @@ import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import { plural, showError } from "@/utils/tournament";
 
-// Organiser: a pitch owner declined, so the tournament is back in draft.
-// Swap pitches and send it for approval again.
+// Organiser, in draft (moved back from waiting for approval, or an older
+// decline): swap pitches and send it for approval again. While waiting for
+// approval, "Ask another pitch" (ask-pitch.tsx) adds days instead.
 export default function ChangePitches() {
   const c = useTournamentColors();
   const dispatch = useAppDispatch();
@@ -49,6 +50,30 @@ export default function ChangePitches() {
       .map((p) => p.locationId) ??
     [];
 
+  // Kept pitches keep their own days (minus declined ones); a new pitch is
+  // asked for every playing day.
+  const allDays =
+    t?.days.map(({ date, startTime, mustFinishBy }) => ({
+      date,
+      startTime,
+      mustFinishBy,
+    })) ?? [];
+  const pitches = chosen
+    .map((locationId) => {
+      const kept = t?.pitches.find((p) => p.locationId === locationId);
+      const days = kept
+        ? kept.days
+            .filter((x) => x.status !== "DECLINED")
+            .map(({ date, startTime, mustFinishBy }) => ({
+              date,
+              startTime,
+              mustFinishBy,
+            }))
+        : allDays;
+      return { locationId, days };
+    })
+    .filter((p) => p.days.length);
+
   // How many pitches the schedule needs, from the server.
   const estimateKey = t
     ? JSON.stringify({
@@ -58,12 +83,8 @@ export default function ChangePitches() {
         thirdPlaceMatch: t.thirdPlaceMatch,
         matchLengthMin: t.matchLengthMin,
         changeoverMin: t.changeoverMin,
-        days: t.days.map(({ date, startTime, mustFinishBy }) => ({
-          date,
-          startTime,
-          mustFinishBy,
-        })),
-        ...(chosen.length && { pitchCount: chosen.length }),
+        days: allDays,
+        ...(pitches.length && { pitchCount: pitches.length, pitches }),
       })
     : null;
   useEffect(() => {
@@ -100,9 +121,7 @@ export default function ChangePitches() {
 
   const send = async () => {
     try {
-      await dispatch(
-        updateTournament({ id, changes: { pitchIds: chosen } }),
-      ).unwrap();
+      await dispatch(updateTournament({ id, changes: { pitches } })).unwrap();
       await dispatch(submitTournament(id)).unwrap();
       Toast.show({
         type: "success",
@@ -152,7 +171,8 @@ export default function ChangePitches() {
             disabled={
               loadingAction ||
               !chosen.length ||
-              (min != null && chosen.length < min)
+              (est?.pickedFits ?? (min != null && chosen.length >= min)) ===
+                false
             }
             onPress={send}
           />

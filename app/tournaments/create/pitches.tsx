@@ -1,5 +1,5 @@
-import React, { useEffect } from "react";
-import { ActivityIndicator, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, TouchableOpacity, View } from "react-native";
 import { router } from "expo-router";
 import {
   ButtonPair,
@@ -7,12 +7,20 @@ import {
   Note,
   Outline,
   Screen,
+  Section,
   Solid,
   Steps,
   T,
 } from "@/components/tournaments/ui";
+import PitchCalendar, {
+  problemsOf,
+  problemText,
+} from "@/components/tournaments/PitchCalendar";
 import PitchPicker, { PickerPitch } from "@/components/tournaments/PitchPicker";
-import { estimateTournament } from "@/api/tournamentsThunk";
+import {
+  estimateTournament,
+  fetchPitchAvailability,
+} from "@/api/tournamentsThunk";
 import { setTournamentDraft } from "@/redux/reducers/tournaments";
 import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
@@ -20,9 +28,13 @@ import {
   budget,
   fTime,
   naira,
+  pitchDays,
+  playingDays,
   plural,
   toEstimatePayload,
 } from "@/utils/tournament";
+import { checkDay, monthsOf } from "@/utils/pitchAvailability";
+import dayjs from "dayjs";
 
 // T03 · Create · Pitches
 export default function Pitches() {
@@ -45,8 +57,67 @@ export default function Pitches() {
   }, [dispatch, payload]);
 
   const pickedIds = d.pitches.map((p) => p.id);
+
+  // TL02: each ticked pitch's calendar for the playing days.
+  const days = playingDays(d);
+  const months = monthsOf(days);
+  const availability = useAppSelector((s) => s.tournaments.availability);
+  const need = pickedIds.flatMap((id) => months.map((m) => `${id}:${m}`));
+  const needKey = need.join(",");
+  useEffect(() => {
+    needKey
+      .split(",")
+      .filter(Boolean)
+      .forEach((key) => {
+        const [locationId, month] = key.split(":");
+        dispatch(fetchPitchAvailability({ locationId, month }));
+      });
+  }, [dispatch, needKey]);
+  const byMonthOf = (id: string) =>
+    Object.fromEntries(months.map((m) => [m, availability[`${id}:${m}`]]));
+  const [viewing, setViewing] = useState<string | null>(null);
+  const shown = d.pitches.find((p) => p.id === viewing) ?? d.pitches[0];
+  // Each pitch is asked only for its own days (all, until some are ticked off).
+  const daysAt = (id: string) => pitchDays(d, id);
+  const offAt = (id: string) => d.offDays?.[id] ?? [];
+  const problems = shown
+    ? problemsOf(daysAt(shown.id), byMonthOf(shown.id))
+    : [];
+  const partly = shown
+    ? daysAt(shown.id).filter((day) => {
+        const av = availability[`${shown.id}:${day.date.slice(0, 7)}`];
+        return av && checkDay(av, day).status === "PARTLY";
+      })
+    : [];
+  // Every ticked pitch, so a clash on one you aren't looking at still shows.
+  const clashing = d.pitches.filter(
+    (p) => problemsOf(daysAt(p.id), byMonthOf(p.id)).length > 0,
+  );
+  const empty = d.pitches.filter((p) => !daysAt(p.id).length);
+  // Playing days no pitch is asked for: no matches then.
+  const uncovered = d.pitches.length
+    ? days.filter((day) =>
+        d.pitches.every((p) => offAt(p.id).includes(day.date)),
+      )
+    : [];
+  const toggleDay = (pitchId: string, date: string) => {
+    const off = offAt(pitchId);
+    dispatch(
+      setTournamentDraft({
+        offDays: {
+          ...d.offDays,
+          [pitchId]: off.includes(date)
+            ? off.filter((x) => x !== date)
+            : [...off, date],
+        },
+      }),
+    );
+  };
   const { hours, hire } = budget(d);
   const min = est?.minPitches ?? null;
+  // With pitches picked, the server runs the real scheduler on exactly those
+  // pitches and their own days.
+  const fits = est?.pickedFits ?? (min != null && d.pitches.length >= min);
   const finishWith = (n: number) =>
     est?.options.find((o) => o.pitches === n)?.finishAt ?? null;
 
@@ -121,6 +192,122 @@ export default function Pitches() {
 
       <PitchPicker city={d.city} picked={pickedIds} onToggle={toggle} />
 
+      {!!shown && (
+        <>
+          <Section title="Pitch calendar" />
+          {d.pitches.length > 1 && (
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: px(14),
+                marginBottom: px(24),
+              }}
+            >
+              {d.pitches.map((p) => {
+                const on = p.id === shown.id;
+                const bad = clashing.some((x) => x.id === p.id);
+                return (
+                  <TouchableOpacity
+                    key={p.id}
+                    onPress={() => setViewing(p.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    style={{
+                      paddingHorizontal: px(24),
+                      paddingVertical: px(12),
+                      borderRadius: px(16),
+                      borderWidth: px(3),
+                      borderColor: bad ? c.red : on ? c.g : c.line,
+                      backgroundColor: on ? c.mint : "transparent",
+                    }}
+                  >
+                    <T s={25} w={on ? "600" : "400"}>
+                      {bad
+                        ? `${p.name} · clash`
+                        : days.length > 1
+                          ? `${p.name} · ${daysAt(p.id).length}/${days.length}`
+                          : p.name}
+                    </T>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+          <PitchCalendar
+            pitchName={shown.name}
+            days={days}
+            byMonth={byMonthOf(shown.id)}
+            off={offAt(shown.id)}
+            onToggle={
+              days.length > 1 ? (date) => toggleDay(shown.id, date) : undefined
+            }
+          />
+          {days.length > 1 && (
+            <Note>
+              {`Tap a day to take it off ${shown.name} (or put it back). ${shown.name} plays ${plural(daysAt(shown.id).length, "day", "days")}.`}
+            </Note>
+          )}
+          {problems.map((x) => {
+            const { title, text } = problemText(x);
+            return (
+              <View
+                key={x.day.date}
+                style={{
+                  marginTop: px(24),
+                  backgroundColor: c.redBg,
+                  borderWidth: px(3),
+                  borderColor: c.red,
+                  borderRadius: px(20),
+                  padding: px(26),
+                  gap: px(6),
+                }}
+              >
+                <T s={26} w="600">
+                  {title}
+                </T>
+                <T s={24} c={c.sub}>
+                  {text}
+                </T>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    gap: px(40),
+                    marginTop: px(6),
+                  }}
+                >
+                  {days.length > 1 && (
+                    <T
+                      s={25}
+                      w="600"
+                      c={c.gDeep}
+                      accessibilityRole="button"
+                      onPress={() => toggleDay(shown.id, x.day.date)}
+                    >
+                      {`Skip ${dayjs(x.day.date).format("ddd D")} here`}
+                    </T>
+                  )}
+                  <T
+                    s={25}
+                    w="600"
+                    c={c.gDeep}
+                    accessibilityRole="button"
+                    onPress={goBack}
+                  >
+                    Change hours
+                  </T>
+                </View>
+              </View>
+            );
+          })}
+          {!!partly.length && (
+            <Note>
+              {`${partly.map((x) => dayjs(x.date).format("ddd D")).join(", ")} ${partly.length === 1 ? "has" : "have"} other bookings at ${shown.name}, outside your hours, so they don't clash.`}
+            </Note>
+          )}
+        </>
+      )}
+
       <View
         style={{
           flexDirection: "row",
@@ -130,23 +317,43 @@ export default function Pitches() {
         }}
       >
         <T s={29}>
-          Pitch hire ({d.pitches.length} × {hours} {hours === 1 ? "hr" : "hrs"})
+          Pitch hire ({hours} pitch-{hours === 1 ? "hour" : "hours"})
         </T>
         <T s={29} w="600">
           {naira(hire)}
         </T>
       </View>
-      <Note>
-        Each pitch owner approves the booking. You pay pitch owners directly;
-        prices without a rate are agreed with the owner.
-      </Note>
+      {!!uncovered.length && (
+        <Note>
+          {`No pitch on ${uncovered.map((x) => dayjs(x.date).format("ddd D")).join(", ")}, so no matches then.`}
+        </Note>
+      )}
+      {!!empty.length && (
+        <Note>
+          {`${empty.map((p) => p.name).join(", ")} ${empty.length === 1 ? "has" : "have"} no days. Give it a day or untick it.`}
+        </Note>
+      )}
+      {!!clashing.length && (
+        <Note>
+          {`Fix the clashes at ${clashing.map((p) => p.name).join(", ")} first: sending for approval would be refused.`}
+        </Note>
+      )}
+      {!!est && !!d.pitches.length && est.pickedFits === false && (
+        <Note>
+          {
+            "Every match doesn't fit on these pitches and days. Add a pitch, put a day back, or allow more hours."
+          }
+        </Note>
+      )}
       <ButtonPair
         top={32}
         left={<Outline title="Back" onPress={goBack} />}
         right={
           <Solid
             title="Next"
-            disabled={!min || d.pitches.length < min}
+            disabled={
+              !d.pitches.length || !fits || !!clashing.length || !!empty.length
+            }
             onPress={() => router.push("/tournaments/create/entry")}
           />
         }

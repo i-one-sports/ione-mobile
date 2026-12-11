@@ -79,6 +79,8 @@ interface ScreenProps {
   banner?: ReactNode;
   background?: string;
   onBack?: () => void;
+  /** At the right of the header, e.g. a ⋯ menu. */
+  right?: ReactNode;
 }
 export function Screen({
   children,
@@ -87,6 +89,7 @@ export function Screen({
   banner,
   background,
   onBack,
+  right,
 }: ScreenProps) {
   const c = useTournamentColors();
   const { top, bottom } = useSafeAreaInsets();
@@ -128,6 +131,7 @@ export function Screen({
           >
             {title}
           </ThemedText>
+          {right}
         </View>
       )}
       <ScrollView
@@ -297,23 +301,42 @@ export function Pill({ text, tick }: { text: string; tick?: boolean }) {
   );
 }
 /** Pentagon team badge. */
-export const Pent = ({ name, size = 66 }: { name: string; size?: number }) => {
+export const Pent = ({
+  name,
+  size = 66,
+  color,
+}: {
+  name: string;
+  size?: number;
+  /** The team's badge colour; the app green when unset. */
+  color?: string;
+}) => {
   const { g } = useTournamentColors();
+  const fill = color || g;
   return (
     <Svg width={px(size)} height={px(size)} viewBox="0 0 100 100">
-      <Polygon points="50,1 99,37 80,97 20,97 1,37" fill={g} />
+      <Polygon points="50,1 99,37 80,97 20,97 1,37" fill={fill} />
       <SvgText
         x="50"
         y="65"
         fontSize="30"
         fontWeight="700"
-        fill="#000"
+        fill={isDark(fill) ? "#fff" : "#000"}
         textAnchor="middle"
       >
         {initials(name)}
       </SvgText>
     </Svg>
   );
+};
+/** "#111111" → true: white text reads better on it. */
+const isDark = (hex: string) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  const lum =
+    0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+  return lum < 140;
 };
 export function Avatar({ name, size = 66 }: { name: string; size?: number }) {
   const c = useTournamentColors();
@@ -711,9 +734,8 @@ export function PressField({
           {value}
         </T>
         {icon === "caret" && (
-          <T s={20} c={c.sub}>
-            ▼
-          </T>
+          // The app's dropdown icon (as on the session screens).
+          <Ionicons name="chevron-down" size={16} color="gray" />
         )}
         {icon === "calendar" && (
           <Feather name="calendar" size={px(34)} color={c.sub} />
@@ -840,7 +862,7 @@ export function SelectField({
       <PressField
         label={label}
         value={options.find((o) => o.value === value)?.label ?? value}
-        icon={caret ? "caret" : undefined}
+        icon="caret"
         onPress={() => setOpen(true)}
       />
       <OptionSheet
