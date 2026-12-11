@@ -10,6 +10,8 @@ import RecordGoalSheet, {
   RecordedGoal,
 } from "@/components/match/RecordGoalSheet";
 import Scoreboard from "@/components/match/Scoreboard";
+import { SubstitutionSheet } from "@/components/tournaments/Lineup";
+import { SheetPlayer } from "@/constants/lineupSample";
 import {
   Banner,
   ButtonPair,
@@ -96,6 +98,12 @@ export default function TournamentMatch() {
   const [pens, setPens] = useState<TeamSide | null>(null);
   const [winner, setWinner] = useState<TeamSide | null>(null);
   const [delay, setDelay] = useState<number | null>(null);
+  // LU06: who's on the pitch per team, on this phone only (the server has
+  // no sub events yet). null: the first playersPerSide of each squad.
+  const [subSide, setSubSide] = useState<TeamSide | null>(null);
+  const [onPitch, setOnPitch] = useState<Record<TeamSide, string[]> | null>(
+    null,
+  );
   // What the review answered (the fixture view doesn't carry it).
   const [reviewed, setReviewed] = useState<string | null>(null);
 
@@ -441,6 +449,27 @@ export default function TournamentMatch() {
             ? "Confirmed."
             : null;
 
+  // ── Team sheets (LU02, LU04, LU06) ──
+  const sheetOpen =
+    status === "SCHEDULED" &&
+    new Date(view.slotStart).getTime() - 30 * 60000 > Date.now();
+  const squadOf = (side: TeamSide): SheetPlayer[] =>
+    (live?.[side]?.players ?? []).map((p) => ({
+      _id: p._id,
+      name: personName(p),
+      position: p.position ?? "",
+    }));
+  const pitchIds = (side: TeamSide) =>
+    onPitch?.[side] ??
+    squadOf(side)
+      .slice(0, t.playersPerSide)
+      .map((p) => p._id);
+  const openLineups = () =>
+    router.push({
+      pathname: "/tournaments/[id]/match/[matchId]/lineups",
+      params: { id, matchId },
+    });
+
   const refereeMode = myRef?.mode === "CAPTAIN_DEVICE";
   const showControls =
     recorder && teamsKnown && (status === "SCHEDULED" || status === "LIVE");
@@ -553,6 +582,46 @@ export default function TournamentMatch() {
         </View>
       )}
 
+      {/* Referee: rolling subs, per team. */}
+      {recorder && status === "LIVE" && !!live && (
+        <ButtonPair
+          top={30}
+          left={
+            <Outline
+              title={`Sub · ${nameOf("teamOne")}`}
+              onPress={() => setSubSide("teamOne")}
+            />
+          }
+          right={
+            <Outline
+              title={`Sub · ${nameOf("teamTwo")}`}
+              onPress={() => setSubSide("teamTwo")}
+            />
+          }
+        />
+      )}
+
+      {/* Team sheets: the captain picks theirs; everyone can see both. */}
+      {teamsKnown && captainHere && sheetOpen && (
+        <Solid
+          title="Pick your team sheet"
+          onPress={() =>
+            router.push({
+              pathname: "/tournaments/[id]/match/[matchId]/lineup",
+              params: { id, matchId },
+            })
+          }
+          style={{ marginTop: px(36) }}
+        />
+      )}
+      {teamsKnown && !showControls && (
+        <Outline
+          title="Team sheets"
+          onPress={openLineups}
+          style={{ marginTop: px(captainHere && sheetOpen ? 20 : 36) }}
+        />
+      )}
+
       {/* The organiser takes over when the referee doesn't turn up. */}
       {organiserCanRecord &&
         !!refId &&
@@ -642,6 +711,34 @@ export default function TournamentMatch() {
           subtitle={`${view.label} · ${mmss(elapsedMs)}`}
           teams={goalTeams}
           onSubmit={goal}
+        />
+      )}
+
+      {subSide && (
+        <SubstitutionSheet
+          visible
+          team={nameOf(subSide)}
+          clock={mmss(elapsedMs)}
+          onPitch={squadOf(subSide).filter((p) =>
+            pitchIds(subSide).includes(p._id),
+          )}
+          bench={squadOf(subSide).filter(
+            (p) => !pitchIds(subSide).includes(p._id),
+          )}
+          onClose={() => setSubSide(null)}
+          onConfirm={(off, on) => {
+            const side = subSide;
+            setOnPitch((x) => ({
+              teamOne: x?.teamOne ?? pitchIds("teamOne"),
+              teamTwo: x?.teamTwo ?? pitchIds("teamTwo"),
+              [side]: pitchIds(side).map((p) => (p === off._id ? on._id : p)),
+            }));
+            Toast.show({
+              type: "info",
+              text1: `${on.name.split(" ")[0]} on · ${off.name.split(" ")[0]} off`,
+              text2: "Kept on this phone. Subs aren't saved to the match yet.",
+            });
+          }}
         />
       )}
 

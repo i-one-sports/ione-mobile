@@ -5,6 +5,7 @@ import { Toast } from "toastify-react-native";
 import FixtureList, { Bracket } from "@/components/tournaments/Fixtures";
 import Standings from "@/components/tournaments/Standings";
 import EnterPanel from "@/components/tournaments/EnterPanel";
+import { TeamSheetCard } from "@/components/tournaments/Lineup";
 import { useRequireSignIn } from "@/components/guest/SignInPrompt";
 import {
   Banner,
@@ -226,6 +227,19 @@ export default function TournamentDetails() {
       }
     />
   ) : null;
+
+  // LU01: the captain's next match whose team sheet is still open (due 30
+  // minutes before kick-off). The server doesn't say yet whether it's in.
+  const sheetDue = myTeam?.isCaptain
+    ? list
+        .filter(
+          (f) =>
+            f.status === "SCHEDULED" &&
+            (f.teamOne?._id === myTeam._id || f.teamTwo?._id === myTeam._id) &&
+            new Date(f.slotStart).getTime() - 30 * 60000 > Date.now(),
+        )
+        .sort((a, b) => a.slotStart.localeCompare(b.slotStart))[0]
+    : undefined;
 
   const openMatch = (f: Fixture) =>
     router.push({
@@ -525,6 +539,24 @@ export default function TournamentDetails() {
       )}
       {open && isAuthenticated && myTeam === null && (
         <EnterPanel t={t} requestId={params.request} />
+      )}
+      {!!sheetDue?.teamOne && !!sheetDue.teamTwo && (
+        <View style={{ marginTop: px(34) }}>
+          <TeamSheetCard
+            home={sheetDue.teamOne.name}
+            away={sheetDue.teamTwo.name}
+            kickOff={sheetDue.slotStart}
+            dueAt={new Date(
+              new Date(sheetDue.slotStart).getTime() - 30 * 60000,
+            ).toISOString()}
+            onPick={() =>
+              router.push({
+                pathname: "/tournaments/[id]/match/[matchId]/lineup",
+                params: { id, matchId: sheetDue._id },
+              })
+            }
+          />
+        </View>
       )}
       {!!myTeam && (
         <Solid

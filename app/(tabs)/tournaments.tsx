@@ -145,6 +145,12 @@ export default function Tournaments() {
         }}
       >
         <ThemedText
+          // Development only: hold the title for the team sheet screens.
+          onLongPress={
+            __DEV__
+              ? () => router.push("/tournaments/lineup-preview")
+              : undefined
+          }
           style={{ fontSize: 22, fontWeight: "800", letterSpacing: -0.5 }}
         >
           Tournaments
