@@ -1,32 +1,53 @@
-import React, { useEffect } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, Alert, TouchableOpacity, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
+import { Feather } from "@expo/vector-icons";
+import dayjs from "dayjs";
 import { Toast } from "toastify-react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ButtonPair,
+  Field,
   goBack,
   KV,
-  Line,
   Note,
   Outline,
+  Screen,
+  SelectField,
+  Sheet,
   Solid,
   T,
-  Tag,
 } from "@/components/tournaments/ui";
 import {
-  approveTournamentBooking,
+  decideTournamentBooking,
   declineTournamentBooking,
   fetchOwnerTournamentBookings,
 } from "@/api/tournamentsThunk";
+import {
+  BookingDayDecision,
+  TournamentPitchDay,
+} from "@/components/typings/tournament";
 import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
-import { fDay, fWindowLong, naira, showError } from "@/utils/tournament";
+import {
+  fMinutes,
+  hhmm,
+  minutesOf,
+  naira,
+  plural,
+  showError,
+  TIME_OPTIONS,
+} from "@/utils/tournament";
 
-// T05 · Pitch owner approves
+/** "14:00", "17:00" → "2–5 PM" style, via fMinutes. */
+const fClock = (from: string, to: string) =>
+  `${fMinutes(minutesOf(from))} – ${fMinutes(minutesOf(to))}`;
+const fDate = (date: string) => dayjs(date).format("ddd D MMM");
+
+// TL03 · The pitch owner answers each day asked at their pitch: approve,
+// decline (with a reason), or suggest other hours (TL04). Every day still
+// waiting is answered in one send.
 export default function TournamentBooking() {
   const c = useTournamentColors();
-  const { bottom } = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const { bookingId } = useLocalSearchParams<{ bookingId: string }>();
   const {
@@ -37,138 +58,432 @@ export default function TournamentBooking() {
   } = useAppSelector((s) => s.tournaments);
   const b = ownerBookings.find((x) => x.bookingId === bookingId);
 
+  const [answers, setAnswers] = useState<Record<string, BookingDayDecision>>(
+    {},
+  );
+  // The day a sheet is open for.
+  const [suggesting, setSuggesting] = useState<TournamentPitchDay | null>(null);
+  const [declining, setDeclining] = useState<TournamentPitchDay | null>(null);
+  const [from, setFrom] = useState("");
+  const [until, setUntil] = useState("");
+  const [reason, setReason] = useState("");
+
   useEffect(() => {
     dispatch(fetchOwnerTournamentBookings());
   }, [dispatch]);
 
-  const days = b?.tournament.days ?? [];
-  const hours = days.reduce(
-    (sum, d) =>
-      sum +
-      (new Date(d.endsAt).getTime() - new Date(d.startsAt).getTime()) / 3600000,
-    0,
-  );
-  const decide = (approve: boolean) =>
-    b &&
-    (approve
-      ? dispatch(approveTournamentBooking(b.bookingId)).unwrap()
-      : dispatch(declineTournamentBooking({ bookingId: b.bookingId })).unwrap()
+  if (!b)
+    return (
+      <Screen title="Tournament Request">
+        <View style={{ alignItems: "center", paddingVertical: px(120) }}>
+          {loadingOwnerBookings ? (
+            <ActivityIndicator color={c.g} />
+          ) : (
+            <T s={28} c={c.sub}>
+              {errorOwnerBookings ?? "This booking request is no longer open."}
+            </T>
+          )}
+        </View>
+      </Screen>
+    );
+
+  const waiting = b.days.filter((d) => d.status === "PENDING");
+  const canAnswer =
+    b.tournament.status === "PENDING_PITCH_APPROVAL" && waiting.length > 0;
+  const count = (kind: BookingDayDecision["decision"]) =>
+    waiting.filter((d) => answers[d.date]?.decision === kind).length;
+  const left = waiting.length - Object.keys(answers).length;
+
+  const set = (answer: BookingDayDecision) =>
+    setAnswers((a) => ({ ...a, [answer.date]: answer }));
+  const approveAll = () =>
+    setAnswers(
+      Object.fromEntries(
+        waiting.map((d) => [d.date, { date: d.date, decision: "APPROVE" }]),
+      ),
+    );
+
+  const openSuggest = (d: TournamentPitchDay) => {
+    const prev = answers[d.date];
+    setFrom(
+      String(
+        minutesOf(prev?.decision === "SUGGEST" ? prev.startTime : d.startTime),
+      ),
+    );
+    setUntil(
+      String(
+        minutesOf(
+          prev?.decision === "SUGGEST" ? prev.mustFinishBy : d.mustFinishBy,
+        ),
+      ),
+    );
+    setSuggesting(d);
+  };
+  const openDecline = (d: TournamentPitchDay) => {
+    const prev = answers[d.date];
+    setReason(prev?.decision === "DECLINE" ? (prev.reason ?? "") : "");
+    setDeclining(d);
+  };
+
+  const fromMin = Number(from);
+  const untilMin = Number(until);
+  const sameAsAsked =
+    !!suggesting &&
+    hhmm(fromMin) === suggesting.startTime &&
+    hhmm(untilMin) === suggesting.mustFinishBy;
+  const suggestProblem = !suggesting
+    ? null
+    : untilMin <= fromMin
+      ? "Until must be after From"
+      : sameAsAsked
+        ? "Pick hours different from what was asked"
+        : null;
+
+  const send = () =>
+    dispatch(
+      decideTournamentBooking({
+        bookingId: b.bookingId,
+        days: waiting.map((d) => answers[d.date]),
+      }),
     )
-      .then(() => {
+      .unwrap()
+      .then((res) => {
         Toast.show({
           type: "success",
-          text1: approve ? "Booking approved" : "Booking declined",
+          text1: "Answer sent",
+          text2:
+            res.tournamentStatus === "OPEN"
+              ? "The tournament is open for entries."
+              : "The organiser has been told.",
         });
+        dispatch(fetchOwnerTournamentBookings());
         goBack();
       })
-      .catch((e) => showError(e, "Couldn't save your answer"));
+      .catch((e) => showError(e, "Couldn't send your answer"));
+
+  const declineAll = () =>
+    Alert.alert(
+      "Decline every day?",
+      "Those hours are freed on your calendar. The organiser can ask another pitch.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Decline all",
+          style: "destructive",
+          onPress: () =>
+            dispatch(declineTournamentBooking({ bookingId: b.bookingId }))
+              .unwrap()
+              .then(() => {
+                Toast.show({ type: "success", text1: "Request declined" });
+                goBack();
+              })
+              .catch((e) => showError(e, "Couldn't decline")),
+        },
+      ],
+    );
+
+  const dayLine = (d: TournamentPitchDay) => {
+    const a = answers[d.date];
+    if (a?.decision === "DECLINE")
+      return {
+        text: a.reason ? `Declined · ${a.reason}` : "Declined",
+        color: c.red,
+      };
+    if (a?.decision === "SUGGEST")
+      return {
+        text: `You suggested ${fClock(a.startTime, a.mustFinishBy)}`,
+        color: c.amber,
+      };
+    switch (d.status) {
+      case "APPROVED":
+        return {
+          text: `Approved · ${fClock(d.startTime, d.mustFinishBy)}`,
+          color: c.gDeep,
+        };
+      case "DECLINED":
+        return {
+          text: d.declineReason ? `Declined · ${d.declineReason}` : "Declined",
+          color: c.red,
+        };
+      case "SUGGESTED":
+        return {
+          text: `You suggested ${fClock(d.startTime, d.mustFinishBy)} · waiting for the organiser`,
+          color: c.amber,
+        };
+      default:
+        return { text: fClock(d.startTime, d.mustFinishBy), color: c.sub };
+    }
+  };
+
+  const Choice = ({
+    on,
+    icon,
+    tone,
+    label,
+    onPress,
+  }: {
+    on: boolean;
+    icon: "check" | "x" | "rotate-ccw";
+    tone: string;
+    label: string;
+    onPress: () => void;
+  }) => (
+    <TouchableOpacity
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: on }}
+      hitSlop={6}
+      style={{
+        width: px(62),
+        height: px(62),
+        borderRadius: px(12),
+        backgroundColor: on ? tone : c.seg,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Feather
+        name={icon}
+        size={px(30)}
+        color={on ? (tone === c.red ? "#fff" : "#000") : c.sub}
+      />
+    </TouchableOpacity>
+  );
 
   return (
-    <View style={{ flex: 1, justifyContent: "flex-end" }}>
-      <Pressable
-        onPress={goBack}
-        accessibilityLabel="Close"
-        style={{
-          position: "absolute",
-          top: 0,
-          bottom: 0,
-          left: 0,
-          right: 0,
-          backgroundColor: "rgba(0,0,0,0.42)",
-        }}
-      />
+    <Screen
+      title="Tournament Request"
+      lines={[`${b.tournament.name} · ${b.pitch.name}`]}
+    >
       <View
         style={{
-          backgroundColor: c.card,
-          borderTopLeftRadius: px(54),
-          borderTopRightRadius: px(54),
-          paddingHorizontal: px(48),
-          paddingTop: px(30),
-          paddingBottom: bottom + px(30),
+          flexDirection: "row",
+          justifyContent: "space-between",
+          alignItems: "baseline",
+          marginTop: px(10),
+          marginBottom: px(16),
         }}
       >
-        <View
-          style={{
-            alignSelf: "center",
-            width: px(132),
-            height: px(9),
-            borderRadius: px(5),
-            backgroundColor: c.chip,
-            marginBottom: px(58),
-          }}
-        />
-        {!b ? (
-          <View style={{ alignItems: "center", paddingVertical: px(80) }}>
-            {loadingOwnerBookings ? (
-              <ActivityIndicator color={c.g} />
-            ) : (
-              <T s={28} c={c.sub}>
-                {errorOwnerBookings ??
-                  "This booking request is no longer open."}
-              </T>
-            )}
-          </View>
-        ) : (
-          <>
-            <View style={{ alignItems: "center", gap: px(16) }}>
-              <Tag text="PITCH OWNER" />
-              <T s={40} w="600">
-                Tournament booking request
-              </T>
-              <T s={26} c={c.sub}>
-                An organiser wants to use your pitch
-              </T>
-            </View>
-            <View
-              style={{
-                backgroundColor: c.row,
-                borderRadius: px(30),
-                paddingHorizontal: px(33),
-                paddingVertical: px(22),
-                marginTop: px(38),
-              }}
-            >
-              <KV label="Tournament" value={b.tournament.name} />
-              <KV label="Pitch" value={b.pitch.name} />
-              {days.map((d) => (
-                <KV
-                  key={d.date}
-                  label={fDay(d.startsAt)}
-                  value={fWindowLong(d.startsAt, d.endsAt)}
-                />
-              ))}
-              <Line m={8} />
-              <KV
-                strong
-                label={`Pitch hire (${Math.round(hours * 10) / 10} hrs)`}
-                value={
-                  b.hireTotal != null
-                    ? naira(b.hireTotal)
-                    : "Agree with organiser"
-                }
-                color={c.gDeep}
-              />
-            </View>
-            <Note top={22}>
-              {b.status === "PENDING"
-                ? "The time is blocked on your calendar once you approve. The organiser pays you for the hire directly. If the tournament is cancelled, the time is released."
-                : `You ${b.status === "APPROVED" ? "approved" : "declined"} this request.`}
-            </Note>
-            {b.status === "PENDING" && (
-              <ButtonPair
-                left={<Outline title="Decline" onPress={() => decide(false)} />}
-                right={
-                  <Solid
-                    title="Approve"
-                    disabled={loadingAction}
-                    onPress={() => decide(true)}
-                  />
-                }
-              />
-            )}
-          </>
+        <T s={30} w="600">
+          {`${plural(b.days.length, "day", "days")} requested`}
+        </T>
+        {canAnswer && (
+          <T
+            s={26}
+            w="600"
+            c={c.gDeep}
+            accessibilityRole="button"
+            onPress={approveAll}
+          >
+            Approve all
+          </T>
         )}
       </View>
-    </View>
+
+      {b.days.map((d) => {
+        const line = dayLine(d);
+        const a = answers[d.date]?.decision;
+        const open = canAnswer && d.status === "PENDING";
+        return (
+          <View
+            key={d.date}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              backgroundColor: c.row,
+              borderBottomWidth: px(3),
+              borderBottomColor: c.rowLine,
+              paddingHorizontal: px(26),
+              paddingVertical: px(20),
+              marginBottom: px(14),
+              gap: px(14),
+            }}
+          >
+            <View style={{ flex: 1, gap: px(4) }}>
+              <T s={28} w="600">
+                {fDate(d.date)}
+              </T>
+              <T s={23} c={line.color}>
+                {line.text}
+              </T>
+            </View>
+            {open && (
+              <>
+                <Choice
+                  on={a === "APPROVE"}
+                  icon="check"
+                  tone={c.g}
+                  label={`Approve ${fDate(d.date)}`}
+                  onPress={() => set({ date: d.date, decision: "APPROVE" })}
+                />
+                <Choice
+                  on={a === "DECLINE"}
+                  icon="x"
+                  tone={c.red}
+                  label={`Decline ${fDate(d.date)}`}
+                  onPress={() => openDecline(d)}
+                />
+                <Choice
+                  on={a === "SUGGEST"}
+                  icon="rotate-ccw"
+                  tone={c.amber}
+                  label={`Suggest other hours on ${fDate(d.date)}`}
+                  onPress={() => openSuggest(d)}
+                />
+              </>
+            )}
+          </View>
+        );
+      })}
+
+      <View
+        style={{
+          backgroundColor: c.row,
+          borderRadius: px(24),
+          paddingHorizontal: px(30),
+          paddingVertical: px(12),
+          marginTop: px(16),
+        }}
+      >
+        <KV
+          strong
+          label="Pitch hire"
+          value={
+            b.hireTotal != null ? naira(b.hireTotal) : "Agree with organiser"
+          }
+          color={c.gDeep}
+        />
+      </View>
+
+      <Note top={20}>
+        {canAnswer
+          ? "Approving holds those hours only. Declined days and the rest of each day stay free for your normal bookings. The organiser pays you for the hire directly."
+          : b.tournament.status === "PENDING_PITCH_APPROVAL"
+            ? "You've answered every day. The organiser decides on any hours you suggested."
+            : "This request is closed."}
+      </Note>
+
+      {canAnswer && (
+        <ButtonPair
+          top={30}
+          left={<Outline title="Decline all" onPress={declineAll} />}
+          right={
+            <Solid
+              title={
+                left > 0
+                  ? `Answer ${plural(left, "more day", "more days")}`
+                  : `Send ${count("APPROVE")} ✓ · ${count("DECLINE")} ✕ · ${count("SUGGEST")} ⟲`
+              }
+              disabled={left > 0 || loadingAction}
+              onPress={send}
+            />
+          }
+        />
+      )}
+
+      {/* TL04 · Suggest other hours for one day */}
+      <Sheet
+        visible={!!suggesting}
+        title="Suggest other hours"
+        onClose={() => setSuggesting(null)}
+      >
+        {suggesting && (
+          <>
+            <T s={25} c={c.sub}>
+              {`${fDate(suggesting.date)} · asked for ${fClock(suggesting.startTime, suggesting.mustFinishBy)}`}
+            </T>
+            <View
+              style={{ flexDirection: "row", gap: px(20), marginTop: px(24) }}
+            >
+              <View style={{ flex: 1 }}>
+                <SelectField
+                  label="From"
+                  value={from}
+                  options={TIME_OPTIONS}
+                  onChange={setFrom}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <SelectField
+                  label="Until"
+                  value={until}
+                  options={TIME_OPTIONS}
+                  onChange={setUntil}
+                />
+              </View>
+            </View>
+            <Note top={16}>
+              {suggestProblem ??
+                "Only these hours stay held. The organiser can accept them or drop this day at your pitch."}
+            </Note>
+            <ButtonPair
+              top={26}
+              left={
+                <Outline title="Cancel" onPress={() => setSuggesting(null)} />
+              }
+              right={
+                <Solid
+                  title="Suggest"
+                  disabled={!!suggestProblem}
+                  onPress={() => {
+                    const d = suggesting;
+                    set({
+                      date: d.date,
+                      decision: "SUGGEST",
+                      startTime: hhmm(fromMin),
+                      mustFinishBy: hhmm(untilMin),
+                    });
+                    setSuggesting(null);
+                  }}
+                />
+              }
+            />
+          </>
+        )}
+      </Sheet>
+
+      {/* Decline one day, with an optional reason for the organiser */}
+      <Sheet
+        visible={!!declining}
+        title={declining ? `Decline ${fDate(declining.date)}?` : ""}
+        onClose={() => setDeclining(null)}
+      >
+        {declining && (
+          <>
+            <Field
+              label="Reason (optional)"
+              value={reason}
+              onChangeText={setReason}
+              placeholder="e.g. Christmas Day"
+              maxLength={300}
+            />
+            <Note top={16}>
+              The day is freed on your calendar. The organiser sees the reason.
+            </Note>
+            <ButtonPair
+              top={26}
+              left={
+                <Outline title="Cancel" onPress={() => setDeclining(null)} />
+              }
+              right={
+                <Solid
+                  title="Decline day"
+                  onPress={() => {
+                    const d = declining;
+                    set({
+                      date: d.date,
+                      decision: "DECLINE",
+                      ...(reason.trim() && { reason: reason.trim() }),
+                    });
+                    setDeclining(null);
+                  }}
+                />
+              }
+            />
+          </>
+        )}
+      </Sheet>
+    </Screen>
   );
 }

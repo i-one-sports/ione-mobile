@@ -328,14 +328,6 @@ function AppNavigator() {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="(onboarding)" />
-        <Stack.Screen
-          name="owner/tournament-booking/[bookingId]"
-          options={{
-            presentation: "transparentModal",
-            animation: "fade",
-            contentStyle: { backgroundColor: "transparent" },
-          }}
-        />
         {/* <Stack.Screen name="admin" />
       <Stack.Screen name="joinsession" />
       <Stack.Screen name="sessions" />

@@ -32,7 +32,7 @@ import {
 import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import {
-  atMinute,
+  firstKickOff,
   budget,
   commas,
   fDayTime,
@@ -62,7 +62,7 @@ export default function Entry() {
       ? "Entry pot"
       : `Entry pot (${d.teamCount} teams × ${naira(b.fee)})`;
 
-  const kickOff = atMinute(d.date, d.start).valueOf();
+  const kickOff = firstKickOff(d);
   const closes = new Date(d.closesAt).getTime();
   const problem =
     d.feeMode === "PER_TEAM" && b.fee < 100 * 100
@@ -82,6 +82,11 @@ export default function Entry() {
       dispatch(resetTournamentDraft());
       router.dismissTo("/(tabs)/tournaments");
       router.push(`/tournaments/${created._id}`);
+      // TM05: share the link straight away; back goes to the tournament.
+      router.push({
+        pathname: "/tournaments/[id]/share",
+        params: { id: created._id },
+      });
     } catch (e) {
       showError(e, "Couldn't create the tournament");
     }

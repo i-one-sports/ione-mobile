@@ -117,13 +117,18 @@ export function extractNotificationTarget(
     }
   | {
       pathname: "/tournaments/[id]";
-      params: { id: string; tab?: string };
+      params: { id: string; tab?: string; request?: string };
     }
   | {
       pathname: "/tournaments/[id]/awards/vote";
       params: { id: string };
     }
+  | {
+      pathname: "/tournaments/[id]/approvals";
+      params: { id: string };
+    }
   | { pathname: "/tournaments/refereeing" }
+  | { pathname: "/admin/tournament-requests" }
   | null {
   const raw = message?.data?.payload;
   let payload: any = null;
@@ -152,6 +157,18 @@ export function extractNotificationTarget(
   if (type === "REFEREE_INVITE" && tournamentId) {
     return { pathname: "/tournaments/refereeing" };
   }
+  // Owners: the organiser answered their suggested hours, or withdrew. The
+  // push has no bookingId, so open the requests list.
+  if (type === "TOURNAMENT_BOOKING_UPDATE") {
+    return { pathname: "/admin/tournament-requests" };
+  }
+  // Organiser: an owner answered their days.
+  if (type === "TOURNAMENT_BOOKING_DECIDED" && tournamentId) {
+    return {
+      pathname: "/tournaments/[id]/approvals",
+      params: { id: tournamentId },
+    };
+  }
   if (type === "TOURNAMENT_AWARDS_OPEN" && tournamentId) {
     return {
       pathname: "/tournaments/[id]/awards/vote",
@@ -168,6 +185,11 @@ export function extractNotificationTarget(
       params: {
         id: tournamentId,
         ...(type === "TOURNAMENT_SCHEDULE" && { tab: "Fixtures" }),
+        // A captain's players asked to enter: open the request.
+        ...(type === "TOURNAMENT_ENTRY_REQUEST" &&
+          typeof payload?.requestId === "string" && {
+            request: payload.requestId,
+          }),
       },
     };
   }

@@ -3,6 +3,7 @@ import {
   CreateTournamentPayload,
   EstimateTournamentPayload,
   Fixture,
+  PitchDaysInput,
   PublicUser,
   TournamentCreateForm,
   TournamentFormat,
@@ -105,6 +106,96 @@ export const atMinute = (day: string, minutes: number) =>
     .hour(Math.floor(minutes / 60))
     .minute(minutes % 60);
 
+// ── Playing days (create form) ──
+/** The backend takes 1–14 days. */
+export const MAX_DAYS = 14;
+/** How far a range can reach, so its days fit on screen. */
+export const MAX_RANGE_DAYS = 60;
+
+/** Every date (YYYY-MM-DD) from one to the other, both included. */
+export const datesBetween = (from: string, to: string) => {
+  const first = dayjs(from).startOf("day");
+  const n = Math.min(
+    MAX_RANGE_DAYS,
+    Math.max(1, dayjs(to).startOf("day").diff(first, "day") + 1),
+  );
+  return Array.from({ length: n }, (_, i) =>
+    first.add(i, "day").format("YYYY-MM-DD"),
+  );
+};
+
+export interface PlayingDay {
+  date: string;
+  /** Minutes after midnight. */
+  start: number;
+  end: number;
+}
+
+/** Is this date of the range played (its weekday, unless tapped off)? */
+export const isPlayed = (d: TournamentCreateForm, date: string) =>
+  d.addedDates.includes(date) ||
+  (d.weekdays.includes(dayjs(date).day()) && !d.removedDates.includes(date));
+
+/** The days the form describes, in order, each with its hours. */
+export function playingDays(d: TournamentCreateForm): PlayingDay[] {
+  if (d.when === "ONE") return [{ date: d.date, start: d.start, end: d.end }];
+  return datesBetween(d.date, d.endDate)
+    .filter((date) => isPlayed(d, date))
+    .map((date) => {
+      const h = d.hours[dayjs(date).day()];
+      return { date, start: h?.start ?? d.start, end: h?.end ?? d.end };
+    });
+}
+
+/** The playing days this pitch is asked for (all, unless ticked off). */
+export const pitchDays = (d: TournamentCreateForm, pitchId: string) => {
+  const off = d.offDays?.[pitchId] ?? [];
+  return playingDays(d).filter((x) => !off.includes(x.date));
+};
+
+const toDayInput = (x: PlayingDay) => ({
+  date: x.date,
+  startTime: hhmm(x.start),
+  mustFinishBy: hhmm(x.end),
+});
+
+/** Each picked pitch with its own days. Pitches with none are left out. */
+export const pitchesInput = (d: TournamentCreateForm): PitchDaysInput[] =>
+  d.pitches
+    .map((p) => ({
+      locationId: p.id,
+      days: pitchDays(d, p.id).map(toDayInput),
+    }))
+    .filter((p) => p.days.length);
+
+/** When the first match can start, for the entries-close check. */
+export const firstKickOff = (d: TournamentCreateForm) => {
+  const first = playingDays(d)[0];
+  return first ? atMinute(first.date, first.start).valueOf() : 0;
+};
+
+type Dated = Pick<TournamentSnapshot, "days" | "startsAt" | "endsAt">;
+/** "Sat, Dec 19", or "Fri, Dec 18 – Wed, Dec 30" over several days. */
+export const fDates = (t: Dated) => {
+  const days = t.days ?? [];
+  return days.length > 1
+    ? `${fDay(days[0].startsAt)} – ${fDay(days[days.length - 1].startsAt)}`
+    : fDay(t.startsAt);
+};
+/** One day's hours; "… daily" when every day matches; else "times vary". */
+export const fHours = (t: Dated, short = false) => {
+  const days = t.days ?? [];
+  const f = short ? fWindow : fWindowLong;
+  if (days.length < 2)
+    return f(days[0]?.startsAt ?? t.startsAt, days[0]?.endsAt ?? t.endsAt);
+  const same = days.every(
+    (x) =>
+      x.startTime === days[0].startTime &&
+      x.mustFinishBy === days[0].mustFinishBy,
+  );
+  return same ? `${f(days[0].startsAt, days[0].endsAt)} daily` : "times vary";
+};
+
 // ── Labels ──
 export const naira = formatKoboAsNaira;
 export const plural = (n: number, one: string, many: string) =>
@@ -184,8 +275,13 @@ export const toEstimatePayload = (
   teamCount: d.teamCount,
   ...(d.format === "GROUPS_KNOCKOUT" && { groups: groupsFor(d.teamCount) }),
   matchLengthMin: d.matchLengthMin,
-  days: [{ date: d.date, startTime: hhmm(d.start), mustFinishBy: hhmm(d.end) }],
-  ...(d.pitches.length && { pitchCount: d.pitches.length }),
+  // The days give "you need at least N pitches"; the pitches with their own
+  // days give pickedFits (the real scheduler, as submit runs it).
+  days: playingDays(d).map(toDayInput),
+  ...(d.pitches.length && {
+    pitchCount: d.pitches.length,
+    pitches: pitchesInput(d),
+  }),
 });
 
 /** Prize amounts as typed (naira), in the create form and the edit screen. */
@@ -230,14 +326,20 @@ export function toCreatePayload(
   d: TournamentCreateForm,
 ): CreateTournamentPayload {
   const prize = prizeOf(d);
-  const { pitchCount: _, ...format } = toEstimatePayload(d);
+  // Send pitches (each with its days), not days: the server refuses both.
+  const {
+    pitchCount: _,
+    days: __,
+    pitches: ___,
+    ...format
+  } = toEstimatePayload(d);
   return {
     ...format,
     name: d.name.trim(),
     squadSize: d.squadSize,
     playersPerSide: d.playersPerSide,
     city: d.city,
-    pitchIds: d.pitches.map((p) => p.id),
+    pitches: pitchesInput(d),
     entry: {
       mode: d.feeMode,
       amount: d.feeMode === "FREE" ? 0 : toKobo(d.fee),
@@ -249,11 +351,19 @@ export function toCreatePayload(
 
 /** Display only: the organiser pays pitch owners directly. */
 export function budget(d: TournamentCreateForm) {
-  const hours = Math.ceil(Math.max(0, d.end - d.start) / 60);
+  // Each pitch is booked only on its own days.
+  const hoursOf = (days: PlayingDay[]) =>
+    days.reduce(
+      (sum, x) => sum + Math.ceil(Math.max(0, x.end - x.start) / 60),
+      0,
+    );
+  const perPitch = d.pitches.map((p) => hoursOf(pitchDays(d, p.id)));
+  /** Pitch-hours across every pitch. */
+  const hours = perPitch.reduce((a, b) => a + b, 0);
   const fee = d.feeMode === "FREE" ? 0 : toKobo(d.fee);
   const pot = fee * d.teamCount;
   const hire = d.pitches.reduce(
-    (sum, p) => sum + (p.hirePerHour ?? 0) * hours,
+    (sum, p, i) => sum + (p.hirePerHour ?? 0) * perPitch[i],
     0,
   );
   const prizes = placesOf(d).reduce((a, b) => a + b, 0);

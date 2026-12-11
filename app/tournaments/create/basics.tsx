@@ -1,10 +1,8 @@
 import React from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
-import dayjs from "dayjs";
 import {
   ButtonPair,
-  DateField,
   Field,
   goBack,
   Label,
@@ -24,7 +22,8 @@ import {
 import { setTournamentDraft } from "@/redux/reducers/tournaments";
 import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px } from "@/constants/tournamentTheme";
-import { atMinute, formatLabel, TIME_OPTIONS } from "@/utils/tournament";
+import { formatLabel, MAX_DAYS, playingDays } from "@/utils/tournament";
+import When from "@/components/tournaments/When";
 
 const FORMATS: TournamentFormat[] = ["KNOCKOUT", "LEAGUE", "GROUPS_KNOCKOUT"];
 const HINT: Record<TournamentFormat, string> = {
@@ -47,7 +46,6 @@ const TEAMS: Record<TournamentFormat, number[]> = {
 const PLAYERS_PER_SIDE = [...(__DEV__ ? [1, 2, 3, 4] : []), 5, 6, 7, 8, 9, 11];
 const opts = (values: number[], label: (n: number) => string = String) =>
   values.map((n) => ({ value: String(n), label: label(n) }));
-const TIMES = TIME_OPTIONS;
 
 const Pair = ({ children }: { children: React.ReactNode[] }) => (
   <View style={{ flexDirection: "row", gap: px(24) }}>
@@ -65,8 +63,15 @@ export default function Basics() {
   const d = useAppSelector((s) => s.tournaments.draft);
   const set = (change: Partial<TournamentCreateForm>) =>
     dispatch(setTournamentDraft(change));
-  const day = atMinute(d.date, d.start);
-  const ready = !!d.name.trim() && d.end > d.start;
+  const days = playingDays(d);
+  const problem = !days.length
+    ? "Pick at least one playing day"
+    : days.length > MAX_DAYS
+      ? `A tournament can have up to ${MAX_DAYS} playing days. You've picked ${days.length}.`
+      : days.some((x) => x.end <= x.start)
+        ? "Each day must finish after it starts"
+        : null;
+  const ready = !!d.name.trim() && !problem;
 
   return (
     <Screen title="Create Tournament">
@@ -141,28 +146,9 @@ export default function Basics() {
           options={TOURNAMENT_CITIES.map((x) => ({ value: x, label: x }))}
           onChange={(city) => set({ city, pitches: [] })}
         />
-        <DateField
-          label="Date"
-          icon
-          value={day.toDate()}
-          text={day.format("dddd, MMM D")}
-          onChange={(x) => set({ date: dayjs(x).format("YYYY-MM-DD") })}
-        />
-        <Pair>
-          <SelectField
-            label="Starts"
-            value={String(d.start)}
-            options={TIMES}
-            onChange={(v) => set({ start: Number(v) })}
-          />
-          <SelectField
-            label="Must finish by"
-            value={String(d.end)}
-            options={TIMES.filter((o) => Number(o.value) > d.start)}
-            onChange={(v) => set({ end: Number(v) })}
-          />
-        </Pair>
+        <When />
       </View>
+      {!!problem && <Note top={20}>{problem}</Note>}
       <ButtonPair
         left={<Outline title="Cancel" onPress={goBack} />}
         right={

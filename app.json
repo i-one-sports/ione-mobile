@@ -63,6 +63,16 @@
               "scheme": "https",
               "host": "link.i-one-sports.com",
               "pathPrefix": "/sessions"
+            },
+            {
+              "scheme": "https",
+              "host": "link.i-one-sports.com",
+              "pathPrefix": "/tournaments"
+            },
+            {
+              "scheme": "https",
+              "host": "link.i-one-sports.com",
+              "pathPrefix": "/teams/join"
             }
           ],
           "category": ["BROWSABLE", "DEFAULT"]

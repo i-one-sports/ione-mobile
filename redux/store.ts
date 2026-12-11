@@ -19,6 +19,7 @@ import ownerDashboardReducer from "./reducers/ownerDashboard";
 import sessionReducer from "./reducers/sessions";
 import walletReducer from "./reducers/wallet";
 import tournamentReducer from "./reducers/tournaments";
+import teamsReducer from "./reducers/teams";
 import paymentReducer from "./reducers/payment";
 import votesReducer from "./reducers/votes";
 import matchesReducer from "./reducers/matches";
@@ -61,6 +62,7 @@ const reducers = combineReducers({
   ownerDashboard: ownerDashboardReducer,
   matchDetails: matchDetailsReducer,
   tournaments: tournamentReducer,
+  teams: teamsReducer,
   payment: paymentReducer,
   votes: votesReducer,
   matches: matchesReducer,

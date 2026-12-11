@@ -68,13 +68,18 @@ export function confirmDeleteAccount(
             const shortcut =
               code === "IN_SESSION"
                 ? { text: "View session", onPress: openCurrentSession }
-                : isOwner &&
-                    (code === "WALLET_BALANCE" || code === "WITHDRAWAL_PENDING")
-                  ? {
-                      text: "Go to wallet",
-                      onPress: () => router.navigate("/admin/wallets"),
-                    }
-                  : null;
+                : // "You're the captain of Lekki Lions. Hand the captaincy
+                  // to another player…": the team page has Hand over.
+                  code === "CAPTAIN_OF_TEAM"
+                  ? { text: "My teams", onPress: () => router.push("/teams") }
+                  : isOwner &&
+                      (code === "WALLET_BALANCE" ||
+                        code === "WITHDRAWAL_PENDING")
+                    ? {
+                        text: "Go to wallet",
+                        onPress: () => router.navigate("/admin/wallets"),
+                      }
+                    : null;
             // Wait for the full-screen loader to close first: iOS drops an
             // alert opened while a modal is still animating away.
             setTimeout(() => {

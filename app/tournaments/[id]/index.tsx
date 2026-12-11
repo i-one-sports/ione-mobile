@@ -4,6 +4,8 @@ import { router, useLocalSearchParams } from "expo-router";
 import { Toast } from "toastify-react-native";
 import FixtureList, { Bracket } from "@/components/tournaments/Fixtures";
 import Standings from "@/components/tournaments/Standings";
+import EnterPanel from "@/components/tournaments/EnterPanel";
+import { useRequireSignIn } from "@/components/guest/SignInPrompt";
 import {
   Banner,
   ButtonPair,
@@ -41,7 +43,8 @@ import {
   fDay,
   feeLabel,
   formatLabel,
-  fWindowLong,
+  fDates,
+  fHours,
   naira,
   personName,
   placeName,
@@ -81,9 +84,16 @@ const tabsOf = (
 export default function TournamentDetails() {
   const c = useTournamentColors();
   const dispatch = useAppDispatch();
-  const params = useLocalSearchParams<{ id: string; tab?: Tab }>();
+  // request: opened from a TOURNAMENT_ENTRY_REQUEST push (captain).
+  const params = useLocalSearchParams<{
+    id: string;
+    tab?: Tab;
+    request?: string;
+  }>();
   const id = params.id;
   const { isAuthenticated } = useAppSelector((s) => s.auth);
+  // Brings a guest from a shared link back here after signing in.
+  const requireSignIn = useRequireSignIn();
   const t = useAppSelector((s) => s.tournaments.byId[id]);
   const teams = useAppSelector((s) => s.tournaments.teams[id]);
   const myTeam = useAppSelector((s) => s.tournaments.myTeam[id]);
@@ -154,13 +164,10 @@ export default function TournamentDetails() {
   const tables = standings ?? t.standings ?? [];
 
   const lines = open
-    ? [
-        t.pitches.map((p) => p.name).join(" + "),
-        `${fDay(t.startsAt)} · ${fWindowLong(t.startsAt, t.endsAt)}`,
-      ]
+    ? [t.pitches.map((p) => p.name).join(" + "), `${fDates(t)} · ${fHours(t)}`]
     : [
         `${t.format === "GROUPS_KNOCKOUT" ? "Groups + Knockout" : formatLabel[t.format]} · ${plural(t.pitches.length, "pitch", "pitches")}`,
-        `${fDay(t.startsAt)} · ${statusLabel[t.status]}`,
+        `${fDates(t)} · ${statusLabel[t.status]}`,
       ];
 
   const declined = t.pitches
@@ -188,8 +195,25 @@ export default function TournamentDetails() {
   ) : t.status === "PENDING_PITCH_APPROVAL" ? (
     <Banner
       amber
-      title="Waiting for pitch owners"
-      text="Entries open once every pitch owner approves."
+      title={
+        organiser && t.approval?.suggestedDays
+          ? `Owners suggested new hours for ${plural(t.approval.suggestedDays, "day", "days")}`
+          : organiser &&
+              t.approval &&
+              !t.approval.pendingDays &&
+              !t.approval.fits
+            ? "Not enough pitch time"
+            : "Waiting for pitch owners"
+      }
+      text={
+        organiser &&
+        t.approval &&
+        !t.approval.pendingDays &&
+        !t.approval.suggestedDays &&
+        !t.approval.fits
+          ? "Ask another pitch or day, or move back to draft."
+          : "Entries open once the owners have answered and every match fits."
+      }
     />
   ) : t.status === "DRAFT" && declined.length ? (
     <Banner
@@ -230,6 +254,13 @@ export default function TournamentDetails() {
               onPress: () => router.push(`/tournaments/${id}/pitches`),
             }
           : { title: "Send for approval", onPress: send };
+      case "PENDING_PITCH_APPROVAL":
+        return {
+          title: t.approval?.suggestedDays
+            ? "Answer new hours"
+            : "Pitch approvals",
+          onPress: () => router.push(`/tournaments/${id}/approvals`),
+        };
       case "OPEN":
         return t.spotsLeft === 0
           ? { title: "Close entries now", onPress: close }
@@ -455,6 +486,22 @@ export default function TournamentDetails() {
               Edit or cancel
             </T>
           )}
+          {(t.status === "PENDING_PITCH_APPROVAL" || open) && (
+            <T
+              s={27}
+              w="600"
+              c={c.gDeep}
+              accessibilityRole="button"
+              onPress={() =>
+                router.push({
+                  pathname: "/tournaments/[id]/share",
+                  params: { id },
+                })
+              }
+            >
+              Share
+            </T>
+          )}
           {(t.status === "SCHEDULED" || t.status === "LIVE") && (
             <T
               s={27}
@@ -472,41 +519,26 @@ export default function TournamentDetails() {
       {open && !isAuthenticated && (
         <Solid
           title="Sign in to enter"
-          onPress={() => router.push("/(onboarding)/signin")}
+          onPress={() => requireSignIn("enter this tournament")}
           style={{ marginTop: px(34) }}
         />
       )}
       {open && isAuthenticated && myTeam === null && (
-        <ButtonPair
-          top={34}
-          left={
-            <Outline
-              title="Join with code"
-              onPress={() =>
-                router.push({
-                  pathname: "/tournaments/[id]/register-team",
-                  params: { id, mode: "join" },
-                })
-              }
-            />
-          }
-          right={
-            <Solid
-              title="Register team"
-              disabled={t.spotsLeft === 0}
-              onPress={() => router.push(`/tournaments/${id}/register-team`)}
-            />
-          }
-        />
+        <EnterPanel t={t} requestId={params.request} />
       )}
       {!!myTeam && (
         <Solid
           title={
             myTeam.left > 0
               ? `${myTeam.name} · ${naira(myTeam.left)} to pay`
-              : `${myTeam.name} · my team`
+              : `${myTeam.name} · your squad`
           }
-          onPress={() => router.push(`/tournaments/${id}/register-team`)}
+          onPress={() =>
+            router.push({
+              pathname: "/tournaments/[id]/my-entry",
+              params: { id },
+            })
+          }
           style={{ marginTop: px(34) }}
         />
       )}
@@ -543,7 +575,7 @@ function Teams({
   const more = active.length - shown.length;
   const slots = Math.max(0, teamCount - active.length);
   if (!active.length)
-    return <Empty text="No teams yet. Be the first to register." />;
+    return <Empty text="No teams yet. Be the first to enter." />;
   return (
     <View>
       {shown.map((team) => (

@@ -4,10 +4,10 @@ import { Feather } from "@expo/vector-icons";
 import { TournamentSnapshot } from "@/components/typings/tournament";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import {
-  fDay,
+  fDates,
   feeLabel,
   formatLabel,
-  fWindow,
+  fHours,
   pitchesShort,
   prizeText,
   statusLabel,
@@ -70,7 +70,7 @@ export default function TournamentCard({
         <View style={[meta, { flexShrink: 0 }]}>
           <Feather name="calendar" size={px(32)} color={c.sub} />
           <T s={26} c={c.sub}>
-            {fDay(t.startsAt)} · {fWindow(t.startsAt, t.endsAt)}
+            {fDates(t)} · {fHours(t, true)}
           </T>
         </View>
         <View style={meta}>

@@ -1,8 +1,10 @@
 import { createSlice, isAnyOf, PayloadAction } from "@reduxjs/toolkit";
 import { logOut } from "@/api/authThunks";
+import { firstKickOff } from "@/utils/tournament";
 import {
   addDeviceTournamentReferee,
   approveTournamentBooking,
+  decideTournamentBooking,
   cancelTournament,
   closeEntries,
   confirmTeams,
@@ -25,10 +27,10 @@ import {
   fetchTournamentTeams,
   generateFixtures,
   inviteTournamentReferee,
-  joinTeam,
+  enterTournament,
+  updateEntrySquad,
   payEntry,
   publishSchedule,
-  registerTeam,
   removeTeamPlayer,
   removeTournamentReferee,
   respondTournamentRefereeInvite,
@@ -46,6 +48,11 @@ import {
   giveTournamentWalkover,
   rescheduleTournamentFrom,
   fetchTournamentStats,
+  fetchPitchAvailability,
+  availabilityKey,
+  answerSuggestions,
+  askAnotherPitch,
+  withdrawTournament,
 } from "@/api/tournamentsThunk";
 import {
   BracketResponse,
@@ -67,6 +74,7 @@ import {
   TournamentStreamEvent,
   TournamentMatchDetail,
   TournamentPlayerStats,
+  PitchAvailability,
 } from "@/components/typings/tournament";
 
 /** A detail page: the full detail when signed in, the snapshot for guests. */
@@ -102,6 +110,8 @@ interface State {
   live: Record<string, TournamentMatchDetail>;
   /** Player leaderboard (goals, assists…), by tournament id. */
   stats: Record<string, TournamentPlayerStats[]>;
+  /** Pitch calendars, by "locationId:YYYY-MM". */
+  availability: Record<string, PitchAvailability>;
   /** The organiser's unpublished draw (seeds + fixtures). */
   draftFixtures: Record<string, GenerateFixturesResponse>;
 
@@ -130,6 +140,27 @@ interface State {
   errorAction: string | null;
 }
 
+const TWO_HOURS = 2 * 3600 * 1000;
+
+/**
+ * Entries must close at least 2 hours before the first match. Keeps the
+ * closing time if it still fits; otherwise 8 PM the evening before, or, if
+ * that has passed, 2 hours before kick-off.
+ */
+function validClosing(d: TournamentCreateForm): string {
+  const kickOff = firstKickOff(d);
+  if (!kickOff || new Date(d.closesAt).getTime() <= kickOff - TWO_HOURS)
+    return d.closesAt;
+  const eveningBefore = new Date(kickOff);
+  eveningBefore.setDate(eveningBefore.getDate() - 1);
+  eveningBefore.setHours(20, 0, 0, 0);
+  return (
+    eveningBefore.getTime() > Date.now()
+      ? eveningBefore
+      : new Date(kickOff - TWO_HOURS)
+  ).toISOString();
+}
+
 // A week from today, 2–6 PM; entries close the evening before.
 export const newTournamentForm = (): TournamentCreateForm => {
   const day = new Date();
@@ -145,9 +176,17 @@ export const newTournamentForm = (): TournamentCreateForm => {
     playersPerSide: 5,
     squadSize: 8,
     matchLengthMin: 30,
+    when: "ONE",
     date,
+    endDate: date,
+    // Fridays and weekends, as most range tournaments are.
+    weekdays: [5, 6, 0],
+    addedDates: [],
+    removedDates: [],
     start: 14 * 60,
     end: 18 * 60,
+    hours: {},
+    offDays: {},
     city: "Lagos",
     pitches: [],
     feeMode: "PER_TEAM",
@@ -181,6 +220,7 @@ const initialState: State = {
   matches: {},
   live: {},
   stats: {},
+  availability: {},
   draft: newTournamentForm(),
   estimate: null,
   loadingEstimate: false,
@@ -239,8 +279,12 @@ const actions = [
   cancelTournament,
   approveTournamentBooking,
   declineTournamentBooking,
-  registerTeam,
-  joinTeam,
+  decideTournamentBooking,
+  answerSuggestions,
+  askAnotherPitch,
+  withdrawTournament,
+  enterTournament,
+  updateEntrySquad,
   removeTeamPlayer,
   withdrawTeam,
   payEntry,
@@ -279,7 +323,11 @@ const tournamentsSlice = createSlice({
       state,
       { payload }: PayloadAction<Partial<TournamentCreateForm>>,
     ) {
-      state.draft = { ...state.draft, ...payload };
+      const next = { ...state.draft, ...payload };
+      // A new date or start time can leave entries closing too late. Move it
+      // then, and only then; a time the organiser picks is never changed.
+      if (!("closesAt" in payload)) next.closesAt = validClosing(next);
+      state.draft = next;
     },
     resetTournamentDraft(state) {
       state.draft = newTournamentForm();
@@ -377,10 +425,10 @@ const tournamentsSlice = createSlice({
         if (action.payload?.status === 404)
           state.myTeam[action.meta.arg] = null;
       })
-      .addCase(registerTeam.fulfilled, (state, { payload, meta }) => {
+      .addCase(enterTournament.fulfilled, (state, { payload, meta }) => {
         state.myTeam[meta.arg.id] = payload;
       })
-      .addCase(joinTeam.fulfilled, (state, { payload, meta }) => {
+      .addCase(updateEntrySquad.fulfilled, (state, { payload, meta }) => {
         state.myTeam[meta.arg.id] = payload;
       })
       .addCase(withdrawTeam.fulfilled, (state, { meta }) => {
@@ -421,6 +469,12 @@ const tournamentsSlice = createSlice({
 
       .addCase(fetchTournamentMatch.fulfilled, (state, { payload }) => {
         if (payload?._id) state.matches[payload._id] = payload;
+      })
+      .addCase(fetchPitchAvailability.fulfilled, (state, { payload, meta }) => {
+        const { locationId, month, excludeTournament } = meta.arg;
+        state.availability[
+          availabilityKey(locationId, month, excludeTournament)
+        ] = payload;
       })
       .addCase(fetchTournamentStats.fulfilled, (state, { payload, meta }) => {
         state.stats[meta.arg] = payload?.players ?? [];
@@ -508,6 +562,7 @@ const tournamentsSlice = createSlice({
         isAnyOf(
           approveTournamentBooking.fulfilled,
           declineTournamentBooking.fulfilled,
+          decideTournamentBooking.fulfilled,
         ),
         (state, { payload }) => {
           state.ownerBookings = state.ownerBookings.map((b) =>
@@ -515,6 +570,7 @@ const tournamentsSlice = createSlice({
               ? {
                   ...b,
                   status: payload.status,
+                  days: payload.days ?? b.days,
                   tournament: {
                     ...b.tournament,
                     status: payload.tournamentStatus,
@@ -532,6 +588,9 @@ const tournamentsSlice = createSlice({
           updateTournament.fulfilled,
           submitTournament.fulfilled,
           cancelTournament.fulfilled,
+          answerSuggestions.fulfilled,
+          askAnotherPitch.fulfilled,
+          withdrawTournament.fulfilled,
         ),
         (state, { payload }) => {
           if (!payload?._id) return;

@@ -16,7 +16,11 @@ export type TournamentStatus =
 export type TournamentFormat = "KNOCKOUT" | "LEAGUE" | "GROUPS_KNOCKOUT";
 export type TournamentFeeMode = "FREE" | "PER_TEAM";
 export type TournamentPrizeType = "WINNER_TAKES_ALL" | "TOP_THREE" | "OTHER";
+/** Sums up a pitch's days: DECLINED when none is held, PENDING while any
+ * day waits for the owner, otherwise APPROVED. */
 export type TournamentPitchStatus = "PENDING" | "APPROVED" | "DECLINED";
+/** SUGGESTED: the owner offered other hours; the organiser answers. */
+export type PitchDayStatus = "PENDING" | "APPROVED" | "DECLINED" | "SUGGESTED";
 export type TournamentTeamStatus =
   | "FORMING"
   | "READY"
@@ -50,8 +54,11 @@ export interface TournamentGroups {
 }
 
 /** A registered team as anyone may see it: no people. */
+/** A team entry: a team (see team.ts) in this tournament. _id = entry id. */
 export interface TeamSummary {
   _id: string;
+  /** The team it belongs to (GET /teams/:teamId). */
+  teamId?: string;
   name: string;
   status: TournamentTeamStatus;
   players: number;
@@ -68,6 +75,34 @@ export interface TournamentPitch {
   hirePerHour: number | null;
   hireTotal: number | null;
   status: TournamentPitchStatus;
+  /** The days asked at this pitch, each decided on its own. */
+  days: TournamentPitchDay[];
+}
+
+/** One day at one pitch. The hours are what's held now. */
+export interface TournamentPitchDay extends TournamentDay {
+  startsAt: string;
+  endsAt: string;
+  status: PitchDayStatus;
+  /** SUGGESTED (or accepted at the owner's hours): what the organiser asked. */
+  askedStartTime: string | null;
+  askedMustFinishBy: string | null;
+  declineReason: string | null;
+}
+
+/** A pitch and the days asked of it (create, edit, estimate). */
+export interface PitchDaysInput {
+  locationId: string;
+  days: TournamentDay[];
+}
+
+/** Only while PENDING_PITCH_APPROVAL. Counts of pitch-days. */
+export interface ApprovalSummary {
+  pendingDays: number;
+  suggestedDays: number;
+  declinedDays: number;
+  /** Every match fits on the days not declined. */
+  fits: boolean;
 }
 
 export type FixtureStage =
@@ -149,6 +184,7 @@ export interface TournamentSnapshot {
   cancelledReason: string | null;
   /** The organiser confirmed teams and received the entry money. */
   fundsReleased: boolean;
+  approval: ApprovalSummary | null;
   /** Detail and stream events only (not in lists). */
   teams?: TeamSummary[];
   fixturesPublished: boolean;
@@ -205,6 +241,8 @@ export interface TournamentFormatInput {
 export interface EstimateTournamentPayload extends TournamentFormatInput {
   /** Pitches picked so far. */
   pitchCount?: number;
+  /** The picked pitches with their own days: pickedFits checks exactly these. */
+  pitches?: PitchDaysInput[];
 }
 
 export interface EstimateDayPlan {
@@ -228,18 +266,24 @@ export interface TournamentEstimate {
   /** null: no option up to the cap fits. */
   minPitches: number | null;
   options: EstimatePitchOption[];
-  /** Only when pitchCount was sent. */
+  /** Only when pitchCount or pitches was sent. With pitches, it's the real
+   * scheduler on exactly those pitches and their own days. */
   pickedFits?: boolean;
 }
 
-export interface CreateTournamentPayload extends TournamentFormatInput {
+// Days come from the pitches; the older pitchIds + days shape is gone.
+export interface CreateTournamentPayload extends Omit<
+  TournamentFormatInput,
+  "days"
+> {
   name: string;
   description?: string;
   /** Players per team including subs. */
   squadSize: number;
   playersPerSide: number;
   city: TournamentCity;
-  pitchIds: string[];
+  /** Each pitch with its own days (1–14 each, at most 14 dates in all). */
+  pitches: PitchDaysInput[];
   entry: { mode: TournamentFeeMode; amount: number; closesAt: string };
   prize: {
     type: TournamentPrizeType;
@@ -257,6 +301,8 @@ export interface OwnerTournamentBooking {
   hirePerHour: number | null;
   hireTotal: number | null;
   decidedAt: string | null;
+  /** The days asked at this pitch, each answered on its own. */
+  days: TournamentPitchDay[];
   tournament: {
     _id: string;
     name: string;
@@ -268,9 +314,22 @@ export interface OwnerTournamentBooking {
 
 export interface BookingDecisionResponse {
   bookingId: string;
+  /** The booking's summary: stays PENDING while a suggestion waits. */
   status: TournamentPitchStatus;
   tournamentStatus: TournamentStatus;
+  days: TournamentPitchDay[];
 }
+
+/** One answer per day still waiting (POST …/decide). Hours are Lagos HH:mm. */
+export type BookingDayDecision =
+  | { date: string; decision: "APPROVE" }
+  | { date: string; decision: "DECLINE"; reason?: string }
+  | {
+      date: string;
+      decision: "SUGGEST";
+      startTime: string;
+      mustFinishBy: string;
+    };
 
 // ─── Teams and entry fees ──────────────────────────────────────────────────
 
@@ -282,8 +341,8 @@ export interface SquadPlayer extends PublicUser {
 
 /** GET /tournaments/:id/teams/mine (also returned by register and join). */
 export interface MyTeam extends TeamSummary {
-  /** Share with teammates to join. */
-  code: string;
+  /** Only for older apps; players join the team itself now. */
+  code?: string;
   isCaptain: boolean;
   /** Kobo still to pay. */
   left: number;
@@ -457,6 +516,19 @@ export interface TournamentMatchDetail {
   walkover?: boolean;
 }
 
+/** GET /location/:locationId/availability?month=YYYY-MM */
+export interface PitchAvailability {
+  locationId: string;
+  /** YYYY-MM */
+  month: string;
+  timeZone: string;
+  /** "06:00"; null when not set. Closing before opening = open overnight. */
+  openingHour: string | null;
+  closingHour: string | null;
+  /** Everything holding the pitch that month (UTC), sorted by start. */
+  busy: { start: string; end: string; kind: "SESSION" | "TOURNAMENT" }[];
+}
+
 /** GET /tournaments/:id/stats: the Golden Boot race. */
 export interface TournamentPlayerStats {
   position: number;
@@ -558,11 +630,24 @@ export interface TournamentCreateForm {
   squadSize: number;
   /** Whole match, e.g. 30 for 2 × 15. */
   matchLengthMin: number;
-  /** YYYY-MM-DD */
+  /** "ONE": only `date`. "RANGE": the playing days from `date` to `endDate`. */
+  when: "ONE" | "RANGE";
+  /** The day, or the first date of the range. YYYY-MM-DD. */
   date: string;
-  /** Minutes after midnight. */
+  /** Last date of the range. YYYY-MM-DD. */
+  endDate: string;
+  /** Range: weekdays played (0 Sunday … 6 Saturday). */
+  weekdays: number[];
+  /** Range: dates tapped on or off, overriding the weekdays. */
+  addedDates: string[];
+  removedDates: string[];
+  /** Minutes after midnight: the one day's hours, and the default for a range. */
   start: number;
   end: number;
+  /** Range: other hours for some weekdays (e.g. Fridays 5–10 PM). */
+  hours: Record<number, { start: number; end: number }>;
+  /** Playing days a pitch is NOT asked for, by pitch id. Default: every day. */
+  offDays: Record<string, string[]>;
   city: TournamentCity;
   pitches: {
     id: string;

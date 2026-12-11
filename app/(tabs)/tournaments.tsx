@@ -20,6 +20,7 @@ import {
   fetchTournaments,
 } from "@/api/tournamentsThunk";
 import { useAppDispatch, useAppSelector } from "@/redux/store";
+import { resetTournamentDraft } from "@/redux/reducers/tournaments";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import { formatLabel } from "@/utils/tournament";
 
@@ -148,21 +149,44 @@ export default function Tournaments() {
         >
           Tournaments
         </ThemedText>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: px(14),
-            backgroundColor: c.mintTag,
-            borderRadius: 99,
-            paddingHorizontal: px(24),
-            paddingVertical: px(8),
-          }}
-        >
-          <Feather name="map-pin" size={px(28)} color={c.gDeep} />
-          <T s={26} w="600" c={c.gDeep}>
-            Lagos
-          </T>
+        <View style={{ flexDirection: "row", gap: px(14) }}>
+          {isAuthenticated && (
+            <TouchableOpacity
+              onPress={() => router.push("/teams")}
+              accessibilityRole="button"
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: px(14),
+                borderWidth: px(3),
+                borderColor: c.gDeep,
+                borderRadius: 99,
+                paddingHorizontal: px(24),
+                paddingVertical: px(6),
+              }}
+            >
+              <Feather name="users" size={px(28)} color={c.gDeep} />
+              <T s={26} w="600" c={c.gDeep}>
+                My teams
+              </T>
+            </TouchableOpacity>
+          )}
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: px(14),
+              backgroundColor: c.mintTag,
+              borderRadius: 99,
+              paddingHorizontal: px(24),
+              paddingVertical: px(8),
+            }}
+          >
+            <Feather name="map-pin" size={px(28)} color={c.gDeep} />
+            <T s={26} w="600" c={c.gDeep}>
+              Lagos
+            </T>
+          </View>
         </View>
       </View>
 
@@ -282,7 +306,11 @@ export default function Tournaments() {
       {isAuthenticated && (
         <Outline
           title="Create New Tournament"
-          onPress={() => router.push("/tournaments/create/basics")}
+          onPress={() => {
+            // Fresh defaults (a week from today) for every new tournament.
+            dispatch(resetTournamentDraft());
+            router.push("/tournaments/create/basics");
+          }}
           icon={<Feather name="plus" size={px(40)} color={c.gDeep} />}
           style={{ marginTop: px(36) }}
         />
