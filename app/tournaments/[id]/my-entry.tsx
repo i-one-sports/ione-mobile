@@ -240,6 +240,20 @@ export default function MyEntry() {
           right={<Outline title="Withdraw" color={c.red} onPress={withdraw} />}
         />
       )}
+      {/* LU07: the squad can grow any time during the tournament. */}
+      {entry.isCaptain &&
+        ["OPEN", "TEAMS_LOCKED", "SCHEDULED", "LIVE"].includes(t.status) && (
+          <Outline
+            title="Squad · add players"
+            onPress={() =>
+              router.push({
+                pathname: "/tournaments/[id]/squad",
+                params: { id },
+              })
+            }
+            style={{ marginTop: px(open ? 20 : 30) }}
+          />
+        )}
       {open && !entry.isCaptain && (
         <T
           s={27}

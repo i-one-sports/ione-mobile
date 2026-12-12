@@ -127,6 +127,17 @@ export function extractNotificationTarget(
       pathname: "/tournaments/[id]/approvals";
       params: { id: string };
     }
+  | {
+      pathname: "/tournaments/[id]/squad";
+      params: { id: string };
+    }
+  | {
+      pathname:
+        | "/tournaments/[id]/match/[matchId]/lineup"
+        | "/tournaments/[id]/match/[matchId]/lineups"
+        | "/tournaments/[id]/match/[matchId]/starting";
+      params: { id: string; matchId: string };
+    }
   | { pathname: "/tournaments/refereeing" }
   | { pathname: "/admin/tournament-requests" }
   | null {
@@ -173,6 +184,39 @@ export function extractNotificationTarget(
     return {
       pathname: "/tournaments/[id]/awards/vote",
       params: { id: tournamentId },
+    };
+  }
+  // "Seun joined Lekki Lions — add them to your squad?" (the only entry
+  // update carrying userId and teamId): the captain's squad screen.
+  if (
+    type === "TOURNAMENT_ENTRY_UPDATE" &&
+    tournamentId &&
+    typeof payload?.userId === "string" &&
+    typeof payload?.teamId === "string"
+  ) {
+    return {
+      pathname: "/tournaments/[id]/squad",
+      params: { id: tournamentId },
+    };
+  }
+  // Team sheets. The captain's reminder opens the picker.
+  const matchId = typeof payload?.matchId === "string" ? payload.matchId : null;
+  if (type === "TOURNAMENT_LINEUP_REMINDER" && tournamentId && matchId) {
+    return {
+      pathname: "/tournaments/[id]/match/[matchId]/lineup",
+      params: { id: tournamentId, matchId },
+    };
+  }
+  // One type, two kinds: "You're starting / on the bench vs …" at the
+  // deadline (only the title tells them apart), or "X's team sheet is in".
+  if (type === "TOURNAMENT_LINEUP" && tournamentId && matchId) {
+    const title = message?.notification?.title ?? "";
+    const mine = /^You're (starting|on the bench)/.test(title);
+    return {
+      pathname: mine
+        ? "/tournaments/[id]/match/[matchId]/starting"
+        : "/tournaments/[id]/match/[matchId]/lineups",
+      params: { id: tournamentId, matchId },
     };
   }
   if (

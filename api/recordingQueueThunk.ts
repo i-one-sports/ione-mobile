@@ -1,6 +1,7 @@
 import {
   QueuedTap,
   addTap,
+  isSubTap,
   removeTap,
   removeTapsForMatch,
   setDropped,
@@ -19,8 +20,10 @@ import {
 } from "./matchesThunk";
 import {
   changeTournamentScore,
+  recordSubstitution,
   recordTournamentGoal,
   startTournamentMatch,
+  undoSubstitution,
 } from "./tournamentsThunk";
 
 type ThunkConfig = { state: RootState; dispatch: AppDispatch };
@@ -46,6 +49,24 @@ const sendTap = (tap: QueuedTap, dispatch: AppDispatch): Promise<any> => {
     assistedBy: tap.assistedBy,
   };
   if (tap.scope === "tournament") {
+    if (tap.kind === "SUB")
+      return dispatch(
+        recordSubstitution({
+          matchId: tap.matchId,
+          team: tap.team,
+          eventId: tap.eventId,
+          off: tap.off as string,
+          on: tap.on as string,
+        }),
+      );
+    if (tap.kind === "SUB_UNDO")
+      return dispatch(
+        undoSubstitution({
+          matchId: tap.matchId,
+          team: tap.team,
+          eventId: tap.eventId,
+        }),
+      );
     return tap.kind === "GOAL"
       ? dispatch(recordTournamentGoal({ ...base, ...scorer }))
       : dispatch(
@@ -90,11 +111,16 @@ export const flushRecordingQueue = createAsyncThunk<void, void, ThunkConfig>(
 
         const status: number | undefined = action.payload?.status;
         if (status === 409) {
-          // Every later tap for this match was made against the old score.
-          dispatch(removeTapsForMatch(tap.matchId));
+          // Every later tap of the same kind was made against the old score
+          // (or, for subs, the old line-up). Goals and subs don't affect
+          // each other.
+          const subs = isSubTap(tap);
+          dispatch(removeTapsForMatch({ matchId: tap.matchId, subs }));
           dispatch(
             setDropped(
-              "The score changed since you tapped — check the score and tap again.",
+              subs
+                ? "The team changed since you tapped — check who's on and try again."
+                : "The score changed since you tapped — check the score and tap again.",
             ),
           );
           reload(tap, dispatch);
@@ -128,7 +154,8 @@ export const flushRecordingQueue = createAsyncThunk<void, void, ThunkConfig>(
 
 /**
  * Save a tap to the phone, then send. Its expectedScoreVersion is what the
- * screen will show once the taps ahead of it land (each goal/undo is +1).
+ * screen will show once the taps ahead of it land (each goal/undo is +1;
+ * the server ignores it on subs).
  */
 export const queueTap = createAsyncThunk<
   void,
@@ -136,8 +163,9 @@ export const queueTap = createAsyncThunk<
   ThunkConfig
 >("recordingQueue/queueTap", async (tap, { getState, dispatch }) => {
   const { currentMatch } = getState().matches;
+  // Each goal/undo ahead is +1 on the scoreVersion; subs don't count.
   const ahead = getState().recordingQueue.queue.filter(
-    (queued) => queued.matchId === tap.matchId,
+    (queued) => queued.matchId === tap.matchId && !isSubTap(queued),
   ).length;
   const shown =
     tap.scope === "tournament"

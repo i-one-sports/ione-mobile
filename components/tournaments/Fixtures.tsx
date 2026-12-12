@@ -94,11 +94,38 @@ export default function FixtureList({
                   <Feather name="arrow-right" size={px(40)} color={c.ink} />
                 ) : null}
               </View>
+              {!scored && known && !!f.lineupStatus && (
+                <SheetsBadge status={f.lineupStatus} />
+              )}
             </View>
           </TouchableOpacity>
         );
       })}
       {note && <Note top={18}>{note}</Note>}
+    </View>
+  );
+}
+
+/** "Team sheets 1/2", "Both team sheets in", "Team sheets final". */
+function SheetsBadge({ status }: { status: Fixture["lineupStatus"] }) {
+  const c = useTournamentColors();
+  const sides = [status.teamOne, status.teamTwo];
+  const inCount = sides.filter((s) => s !== "MISSING").length;
+  const text = sides.every((s) => s === "FINAL")
+    ? "Team sheets final"
+    : inCount === 2
+      ? "Both team sheets in"
+      : `Team sheets ${inCount}/2`;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: px(8) }}>
+      <Feather
+        name={inCount === 2 ? "check-circle" : "clipboard"}
+        size={px(24)}
+        color={inCount === 2 ? c.gDeep : c.sub}
+      />
+      <T s={22} c={inCount === 2 ? c.gDeep : c.sub}>
+        {text}
+      </T>
     </View>
   );
 }

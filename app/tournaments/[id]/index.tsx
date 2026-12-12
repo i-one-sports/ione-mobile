@@ -5,6 +5,7 @@ import { Toast } from "toastify-react-native";
 import FixtureList, { Bracket } from "@/components/tournaments/Fixtures";
 import Standings from "@/components/tournaments/Standings";
 import EnterPanel from "@/components/tournaments/EnterPanel";
+import { TeamSheetCard } from "@/components/tournaments/Lineup";
 import { useRequireSignIn } from "@/components/guest/SignInPrompt";
 import {
   Banner,
@@ -46,6 +47,7 @@ import {
   fDates,
   fHours,
   naira,
+  nextSheetDue,
   personName,
   placeName,
   plural,
@@ -127,7 +129,12 @@ export default function TournamentDetails() {
     if (event === "bracket.updated" || event === "match.updated") {
       if (format && format !== "LEAGUE") dispatch(fetchBracket(id));
     }
-    if (event === "match.updated" || event === "schedule.shifted")
+    if (
+      event === "match.updated" ||
+      event === "schedule.shifted" ||
+      event === "lineup.updated" ||
+      event === "lineups.locked"
+    )
       dispatch(fetchFixtures(id));
     if (event === "standings.updated" && format !== "KNOCKOUT")
       dispatch(fetchStandings(id));
@@ -226,6 +233,11 @@ export default function TournamentDetails() {
       }
     />
   ) : null;
+
+  // LU01: the captain's next match whose team sheet isn't in yet.
+  const sheetDue = myTeam?.isCaptain
+    ? nextSheetDue(list, myTeam._id)
+    : undefined;
 
   const openMatch = (f: Fixture) =>
     router.push({
@@ -525,6 +537,28 @@ export default function TournamentDetails() {
       )}
       {open && isAuthenticated && myTeam === null && (
         <EnterPanel t={t} requestId={params.request} />
+      )}
+      {!!sheetDue?.teamOne && !!sheetDue.teamTwo && (
+        <View style={{ marginTop: px(34) }}>
+          <TeamSheetCard
+            home={sheetDue.teamOne.name}
+            away={sheetDue.teamTwo.name}
+            kickOff={sheetDue.slotStart}
+            dueAt={sheetDue.lineupDueAt}
+            onPick={() =>
+              router.push({
+                pathname: "/tournaments/[id]/match/[matchId]/lineup",
+                params: { id, matchId: sheetDue._id },
+              })
+            }
+            onReminders={() =>
+              router.push({
+                pathname: "/tournaments/[id]/team-sheet-due",
+                params: { id, matchId: sheetDue._id },
+              })
+            }
+          />
+        </View>
       )}
       {!!myTeam && (
         <Solid

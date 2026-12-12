@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, TouchableOpacity, View } from "react-native";
 import dayjs from "dayjs";
 import { router, useLocalSearchParams } from "expo-router";
@@ -10,6 +10,12 @@ import RecordGoalSheet, {
   RecordedGoal,
 } from "@/components/match/RecordGoalSheet";
 import Scoreboard from "@/components/match/Scoreboard";
+import {
+  firstName,
+  SheetPlayer,
+  SubstitutionSheet,
+  toSheetPlayer,
+} from "@/components/tournaments/Lineup";
 import {
   Banner,
   ButtonPair,
@@ -24,6 +30,7 @@ import {
 } from "@/components/tournaments/ui";
 import {
   endTournamentMatch,
+  fetchMatchLineups,
   fetchMyTeam,
   fetchTournament,
   fetchTournamentMatch,
@@ -33,9 +40,10 @@ import {
   resolveTournamentResult,
   reviewTournamentResult,
   startTournamentMatch,
+  swapNoShow,
 } from "@/api/tournamentsThunk";
 import { flushRecordingQueue, queueTap } from "@/api/recordingQueueThunk";
-import { setDropped } from "@/redux/reducers/recordingQueue";
+import { isSubTap, setDropped } from "@/redux/reducers/recordingQueue";
 import {
   FixtureStage,
   PublicUser,
@@ -45,6 +53,8 @@ import useTournamentStream from "@/hooks/useTournamentStream";
 import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import { initials, personName, showError, sideName } from "@/utils/tournament";
+import { appearedOf, lastSubOf, onPitchOf, withQueued } from "@/utils/lineup";
+import { newEventId } from "@/utils/eventId";
 
 const SIDES: TeamSide[] = ["teamOne", "teamTwo"];
 const DELAYS = [5, 10, 15, 20, 30, 45];
@@ -79,6 +89,8 @@ export default function TournamentMatch() {
   const recorded = useAppSelector((s) => s.tournaments.live[matchId]);
   const referees = useAppSelector((s) => s.tournaments.referees[id]) ?? [];
   const myTeam = useAppSelector((s) => s.tournaments.myTeam[id]);
+  // Both team sheets: the referee's bench, subs and scorer lists.
+  const sheets = useAppSelector((s) => s.tournaments.lineups[matchId]);
   const { loadingAction } = useAppSelector((s) => s.tournaments);
   const {
     queue,
@@ -96,6 +108,9 @@ export default function TournamentMatch() {
   const [pens, setPens] = useState<TeamSide | null>(null);
   const [winner, setWinner] = useState<TeamSide | null>(null);
   const [delay, setDelay] = useState<number | null>(null);
+  // LU06: the team whose sub (live) or no-show swap (before kick-off) is
+  // being picked.
+  const [subSide, setSubSide] = useState<TeamSide | null>(null);
   // What the review answered (the fixture view doesn't carry it).
   const [reviewed, setReviewed] = useState<string | null>(null);
 
@@ -122,6 +137,13 @@ export default function TournamentMatch() {
   useTournamentStream(id, true, (event) => {
     if (event === "match.updated" || event === "schedule.shifted")
       dispatch(fetchTournamentMatch(matchId));
+    if (
+      recorderRef.current &&
+      (event === "lineups.locked" ||
+        event === "lineup.updated" ||
+        event === "schedule.shifted")
+    )
+      dispatch(fetchMatchLineups({ id, matchId }));
   });
 
   // ── Who am I for this match ──
@@ -144,8 +166,16 @@ export default function TournamentMatch() {
   const organiserCanRecord = organiser && myTeam === null;
   const recorder = !!myRef || (organiserCanRecord && (!refId || takeOver));
   const live = recorder ? recorded : undefined;
+  const recorderRef = useRef(recorder);
+  recorderRef.current = recorder;
 
   const status = live?.status ?? view?.status;
+
+  // The referee needs both sheets for the bench, swaps and scorers.
+  const bothKnown = !!view?.teamOne && !!view?.teamTwo;
+  useEffect(() => {
+    if (recorder && bothKnown) dispatch(fetchMatchLineups({ id, matchId }));
+  }, [dispatch, recorder, bothKnown, id, matchId, status]);
 
   // A live match needs its scoreVersion and players: start is safe to
   // repeat and answers with them.
@@ -261,19 +291,61 @@ export default function TournamentMatch() {
       }),
     );
 
+  // ── Team sheets and subs (LU06) ──
+  // The server's subs plus this phone's queued ones, so the pitch is right
+  // while they send.
+  const changes = withQueued(
+    live?.substitutions ?? [],
+    queue.filter((tap) => tap.matchId === matchId && isSubTap(tap)),
+  );
+  const sheetOf = (side: TeamSide) => sheets?.[side];
+  const locked = (side: TeamSide) => sheetOf(side)?.status === "FINAL";
+  const starterIds = (side: TeamSide) =>
+    sheetOf(side)?.starters?.map((p) => p._id) ?? [];
+  const pitchIds = (side: TeamSide) =>
+    onPitchOf(starterIds(side), side, changes);
+  const benchIds = (side: TeamSide) => {
+    const pitch = pitchIds(side);
+    return [
+      ...starterIds(side),
+      ...(sheetOf(side)?.subs ?? []).map((p) => p._id),
+    ].filter((pid) => !pitch.includes(pid));
+  };
+  const personOf = (side: TeamSide, pid: string): SheetPlayer => {
+    const p =
+      [...(sheetOf(side)?.starters ?? []), ...(sheetOf(side)?.subs ?? [])].find(
+        (x) => x._id === pid,
+      ) ?? live?.[side]?.players.find((x) => x._id === pid);
+    return p ? toSheetPlayer(p) : { _id: pid, name: "Player", position: "" };
+  };
+  const subLabel = (side: TeamSide) => {
+    const last = lastSubOf(side, changes);
+    return last
+      ? `${firstName(personOf(side, last.on).name)} on · ${firstName(personOf(side, last.off).name)} off`
+      : undefined;
+  };
+
+  // Scorer and assist: only players who've appeared (started or came on);
+  // the whole squad for a side without a locked sheet.
+  const scorersOf = (side: TeamSide) => {
+    const players = live?.[side]?.players ?? [];
+    if (!locked(side)) return players;
+    const appeared = appearedOf(starterIds(side), side, changes);
+    return players.filter((p) => appeared.includes(p._id));
+  };
   const goalTeams: Record<TeamSide, GoalTeam> | null =
     live?.teamOne && live.teamTwo
       ? {
           teamOne: {
             name: live.teamOne.name,
-            players: live.teamOne.players.map((p) => ({
+            players: scorersOf("teamOne").map((p) => ({
               id: p._id,
               name: personName(p),
             })),
           },
           teamTwo: {
             name: live.teamTwo.name,
-            players: live.teamTwo.players.map((p) => ({
+            players: scorersOf("teamTwo").map((p) => ({
               id: p._id,
               name: personName(p),
             })),
@@ -441,6 +513,66 @@ export default function TournamentMatch() {
             ? "Confirmed."
             : null;
 
+  // ── Team sheets (LU02, LU04, LU06) ──
+  const sheetOpen =
+    status === "SCHEDULED" &&
+    !!mySide &&
+    view.lineupStatus?.[mySide] !== "FINAL" &&
+    new Date(view.lineupDueAt).getTime() > Date.now();
+  const sub = (side: TeamSide, off: SheetPlayer, on: SheetPlayer) =>
+    dispatch(
+      queueTap({
+        matchId,
+        scope: "tournament",
+        kind: "SUB",
+        team: side,
+        off: off._id,
+        on: on._id,
+        label: `Sub · ${firstName(on.name)} on, ${firstName(off.name)} off (${nameOf(side)})`,
+      }),
+    );
+  const undoSub = (side: TeamSide) =>
+    dispatch(
+      queueTap({
+        matchId,
+        scope: "tournament",
+        kind: "SUB_UNDO",
+        team: side,
+        label: `Undo last sub · ${nameOf(side)}`,
+      }),
+    );
+  // Before kick-off: one deliberate tap, sent straight away (the queue
+  // reloads a match by starting it).
+  const swap = (side: TeamSide, off: SheetPlayer, on: SheetPlayer) =>
+    dispatch(
+      swapNoShow({
+        matchId,
+        team: side,
+        eventId: newEventId(),
+        off: off._id,
+        on: on._id,
+      }),
+    )
+      .unwrap()
+      .then(() => {
+        Toast.show({
+          type: "success",
+          text1: `${firstName(on.name)} starts`,
+          text2: `${firstName(off.name)} goes to the bench.`,
+        });
+        dispatch(fetchMatchLineups({ id, matchId }));
+      })
+      .catch((e) => {
+        showError(e, "Swap not saved");
+        dispatch(fetchMatchLineups({ id, matchId }));
+      });
+
+  const openLineups = () =>
+    router.push({
+      pathname: "/tournaments/[id]/match/[matchId]/lineups",
+      params: { id, matchId },
+    });
+
   const refereeMode = myRef?.mode === "CAPTAIN_DEVICE";
   const showControls =
     recorder && teamsKnown && (status === "SCHEDULED" || status === "LIVE");
@@ -553,6 +685,68 @@ export default function TournamentMatch() {
         </View>
       )}
 
+      {/* Referee: rolling subs while live; before kick-off, once the
+          sheets lock, a no-show swap. Per team, from its locked sheet. */}
+      {recorder &&
+        teamsKnown &&
+        ((status === "LIVE" && !!live) || status === "SCHEDULED") &&
+        SIDES.some(locked) && (
+          <>
+            <ButtonPair
+              top={30}
+              left={
+                locked("teamOne") ? (
+                  <Outline
+                    title={`${status === "LIVE" ? "Sub" : "Didn't turn up?"} · ${nameOf("teamOne")}`}
+                    onPress={() => setSubSide("teamOne")}
+                  />
+                ) : (
+                  <View />
+                )
+              }
+              right={
+                locked("teamTwo") ? (
+                  <Outline
+                    title={`${status === "LIVE" ? "Sub" : "Didn't turn up?"} · ${nameOf("teamTwo")}`}
+                    onPress={() => setSubSide("teamTwo")}
+                  />
+                ) : (
+                  <View />
+                )
+              }
+            />
+            {status === "SCHEDULED" && (
+              <Note>
+                {
+                  "A starter not here? Swap them for a sub on their team sheet before kick-off."
+                }
+              </Note>
+            )}
+          </>
+        )}
+
+      {/* Team sheets: the captain picks theirs; everyone can see both. */}
+      {teamsKnown && captainHere && sheetOpen && (
+        <Solid
+          title="Pick your team sheet"
+          onPress={() =>
+            router.push({
+              pathname: "/tournaments/[id]/match/[matchId]/lineup",
+              params: { id, matchId },
+            })
+          }
+          style={{ marginTop: px(36) }}
+        />
+      )}
+      {/* Everyone, the referee too (bench, swaps, who's starting). */}
+      {teamsKnown && (
+        <Outline
+          title="Team sheets"
+          onPress={openLineups}
+          style={{ marginTop: px(captainHere && sheetOpen ? 20 : 36) }}
+        />
+      )}
+
       {/* The organiser takes over when the referee doesn't turn up. */}
       {organiserCanRecord &&
         !!refId &&
@@ -642,6 +836,32 @@ export default function TournamentMatch() {
           subtitle={`${view.label} · ${mmss(elapsedMs)}`}
           teams={goalTeams}
           onSubmit={goal}
+        />
+      )}
+
+      {subSide && (
+        <SubstitutionSheet
+          visible
+          mode={status === "LIVE" ? "sub" : "swap"}
+          team={nameOf(subSide)}
+          clock={
+            status === "LIVE"
+              ? mmss(elapsedMs)
+              : `kick-off ${dayjs(view.slotStart).format("h:mm A")}`
+          }
+          onPitch={pitchIds(subSide).map((pid) => personOf(subSide, pid))}
+          // A swap brings on one of the sheet's subs; a live sub, anyone on
+          // the sheet who isn't on now.
+          bench={(status === "LIVE"
+            ? benchIds(subSide)
+            : (sheetOf(subSide)?.subs ?? []).map((p) => p._id)
+          ).map((pid) => personOf(subSide, pid))}
+          lastSub={status === "LIVE" ? subLabel(subSide) : undefined}
+          onUndo={() => undoSub(subSide)}
+          onClose={() => setSubSide(null)}
+          onConfirm={(off, on) =>
+            status === "LIVE" ? sub(subSide, off, on) : swap(subSide, off, on)
+          }
         />
       )}
 

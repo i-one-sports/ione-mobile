@@ -147,6 +147,87 @@ export interface Fixture {
   hasReferee: boolean;
   /** After full time (live results, PR 3b). */
   resultStatus?: MatchResultStatus;
+  /** Kick-off − 30 minutes: team sheets lock then. */
+  lineupDueAt: string;
+  lineupStatus: Record<TeamSide, LineupStatus>;
+}
+
+// ─── Team sheets (lineups) ─────────────────────────────────────────────────
+
+/** MISSING: no sheet yet. IN: submitted, still changeable. FINAL: locked. */
+export type LineupStatus = "MISSING" | "IN" | "FINAL";
+/** CAPTAIN, or filled in at the deadline from the last sheet / the squad. */
+export type LineupSource = "CAPTAIN" | "AUTO_LAST" | "AUTO_SQUAD";
+
+/** A player on a sheet (starters, subs, squad). */
+export type LineupPlayer = PublicUser;
+
+export interface Lineup {
+  starters: LineupPlayer[];
+  subs: LineupPlayer[];
+  source: LineupSource;
+  submittedAt: string;
+  locked: boolean;
+}
+
+/** GET/PUT /tournaments/:id/matches/:matchId/lineup: the captain's own sheet. */
+export interface MyLineup {
+  matchId: string;
+  label: string;
+  side: TeamSide;
+  entryId: string;
+  slotStart: string;
+  dueAt: string;
+  status: LineupStatus;
+  playersPerSide: number;
+  /** null until a sheet is in. */
+  lineup: Lineup | null;
+  /** Squad order: captain first. */
+  squad: LineupPlayer[];
+}
+
+/** One side in GET …/lineups: only entryId, name, status until a sheet is in. */
+export type LineupSide = {
+  entryId: string;
+  name: string;
+  status: LineupStatus;
+} & Partial<Lineup>;
+
+/** GET /tournaments/:id/matches/:matchId/lineups (anyone signed in). */
+export interface MatchLineups {
+  matchId: string;
+  label: string;
+  slotStart: string;
+  dueAt: string;
+  /** null while the team isn't known yet. */
+  teamOne: LineupSide | null;
+  teamTwo: LineupSide | null;
+}
+
+/** GET /tournaments/:id/lineups/pending (organiser). */
+export interface PendingLineup {
+  matchId: string;
+  label: string;
+  slotStart: string;
+  dueAt: string;
+  missing: { entryId: string; name: string }[];
+}
+
+/** SUB: a rolling sub while live. SWAP: a no-show swap before kick-off. */
+export type SubstitutionKind = "SUB" | "SWAP";
+
+export interface Substitution {
+  eventId: string;
+  kind: SubstitutionKind;
+  team: TeamSide;
+  /** User ids; names are in teamOne/teamTwo.players. */
+  off: string;
+  on: string;
+  /** The undo's eventId, when taken back. */
+  undoneBy?: string;
+  recordedByUser: string;
+  referee: string | null;
+  at: string;
 }
 
 /** The public view: list rows, detail, guests and every stream event. */
@@ -514,6 +595,11 @@ export interface TournamentMatchDetail {
   /** End of the 10 minutes to confirm or dispute. */
   reviewUntil?: string;
   walkover?: boolean;
+  /** User ids on the pitch now, from the locked sheet and substitutions
+   * (empty for a side without a locked sheet). */
+  onPitch: Record<TeamSide, string[]>;
+  /** In order, undone ones included. */
+  substitutions?: Substitution[];
 }
 
 /** GET /location/:locationId/availability?month=YYYY-MM */
@@ -554,7 +640,9 @@ export type TournamentEventType =
   | "standings.updated"
   | "bracket.updated"
   | "schedule.shifted"
-  | "awards.updated";
+  | "awards.updated"
+  | "lineup.updated"
+  | "lineups.locked";
 
 /** Every event carries the whole public snapshot: replace, never merge. */
 export interface TournamentStreamEvent {

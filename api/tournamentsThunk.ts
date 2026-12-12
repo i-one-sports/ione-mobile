@@ -13,6 +13,9 @@ import {
   FixtureDetail,
   FixturesResponse,
   GenerateFixturesResponse,
+  MatchLineups,
+  MyLineup,
+  PendingLineup,
   MyTeam,
   MyTournamentRefereeing,
   OwnerTournamentBooking,
@@ -518,6 +521,61 @@ export const swapTournamentMatchReferee = createAsyncThunk<
   ),
 );
 
+// ─── Team sheets (LU01–LU05) ───────────────────────────────────────────────
+// Due 30 minutes before kick-off (dueAt); the captain can change it until
+// then. After that only the referee changes who plays (subs and swaps below).
+
+// The captain's own sheet and the squad to pick from. 403 CAPTAIN_ONLY.
+export const fetchMyLineup = createAsyncThunk<
+  MyLineup,
+  { id: string; matchId: string },
+  AsyncThunkConfig
+>("tournaments/myLineup", async ({ id, matchId }, thunkAPI) =>
+  apiCall(
+    axiosInstance.get(`/tournaments/${id}/matches/${matchId}/lineup`),
+    thunkAPI,
+  ),
+);
+
+// Exactly playersPerSide starters; subs optional. 400 WRONG_STARTER_COUNT ·
+// NOT_IN_SQUAD · DUPLICATE_PLAYER; 409 LINEUP_LOCKED after the deadline.
+export const submitLineup = createAsyncThunk<
+  MyLineup,
+  { id: string; matchId: string; starters: string[]; subs: string[] },
+  AsyncThunkConfig
+>(
+  "tournaments/submitLineup",
+  async ({ id, matchId, starters, subs }, thunkAPI) =>
+    apiCall(
+      axiosInstance.put(`/tournaments/${id}/matches/${matchId}/lineup`, {
+        starters,
+        subs,
+      }),
+      thunkAPI,
+    ),
+);
+
+// Both sheets, each as soon as it's in (anyone signed in).
+export const fetchMatchLineups = createAsyncThunk<
+  MatchLineups,
+  { id: string; matchId: string },
+  AsyncThunkConfig
+>("tournaments/matchLineups", async ({ id, matchId }, thunkAPI) =>
+  apiCall(
+    axiosInstance.get(`/tournaments/${id}/matches/${matchId}/lineups`),
+    thunkAPI,
+  ),
+);
+
+// Organiser: upcoming matches still missing a sheet, by kick-off.
+export const fetchPendingLineups = createAsyncThunk<
+  PendingLineup[],
+  string,
+  AsyncThunkConfig
+>("tournaments/pendingLineups", async (id, thunkAPI) =>
+  apiCall(axiosInstance.get(`/tournaments/${id}/lineups/pending`), thunkAPI),
+);
+
 // ─── Awards (404 until voting opens) ───────────────────────────────────────
 
 // Shortlists, my votes and turnout while open; each award's result once closed.
@@ -636,6 +694,63 @@ export const reviewTournamentResult = createAsyncThunk<
     axiosInstance.post(
       `/tournament-matches/${matchId}/${confirm ? "confirm" : "dispute"}`,
     ),
+    thunkAPI,
+  ),
+);
+
+// ─── Substitutions and no-show swaps (LU06) ────────────────────────────────
+// The referee (or the organiser taking over). Always one off and one on, same
+// team, from that side's locked sheet. eventId: one per tap, reused on
+// retries. Two phones at once: 409 SUBS_CHANGED with { onPitch }.
+
+interface LineupChange {
+  matchId: string;
+  team: TeamSide;
+  eventId: string;
+  /** User ids. */
+  off: string;
+  on: string;
+}
+
+// While LIVE: rolling subs (whoever went off can come back on).
+// 400 MATCH_NOT_LIVE · NO_TEAM_SHEET · NOT_ON_PITCH · NOT_ON_BENCH · SAME_PLAYER.
+export const recordSubstitution = createAsyncThunk<
+  TournamentMatchDetail,
+  LineupChange,
+  AsyncThunkConfig
+>("tournaments/substitution", async ({ matchId, ...body }, thunkAPI) =>
+  apiCall(
+    axiosInstance.post(`/tournament-matches/${matchId}/substitutions`, body),
+    thunkAPI,
+  ),
+);
+
+// While LIVE: takes back that team's latest substitution. 400 NOTHING_TO_UNDO.
+export const undoSubstitution = createAsyncThunk<
+  TournamentMatchDetail,
+  { matchId: string; team: TeamSide; eventId: string },
+  AsyncThunkConfig
+>(
+  "tournaments/undoSubstitution",
+  async ({ matchId, team, eventId }, thunkAPI) =>
+    apiCall(
+      axiosInstance.put(`/tournament-matches/${matchId}/substitutions/undo`, {
+        team,
+        eventId,
+      }),
+      thunkAPI,
+    ),
+);
+
+// SCHEDULED, sheet locked: a starter didn't turn up, a sub on the sheet
+// starts instead. 409 LINEUP_NOT_LOCKED · 400 MATCH_STARTED.
+export const swapNoShow = createAsyncThunk<
+  TournamentMatchDetail,
+  LineupChange,
+  AsyncThunkConfig
+>("tournaments/swapNoShow", async ({ matchId, ...body }, thunkAPI) =>
+  apiCall(
+    axiosInstance.post(`/tournament-matches/${matchId}/swaps`, body),
     thunkAPI,
   ),
 );

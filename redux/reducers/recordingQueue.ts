@@ -6,8 +6,14 @@ import { PayloadAction, createSlice } from "@reduxjs/toolkit";
 // or an app restart never loses a goal. Sent one at a time, in order.
 // See "Recording safely on a bad network" in the API docs.
 
-/** GOAL = goal with a scorer, PLUS = goal without one, UNDO = undo last goal. */
-export type QueuedTapKind = "GOAL" | "PLUS" | "UNDO";
+/** GOAL = goal with a scorer, PLUS = goal without one, UNDO = undo last
+ * goal. Tournaments only: SUB = a rolling sub, SUB_UNDO = undo that team's
+ * last sub. */
+export type QueuedTapKind = "GOAL" | "PLUS" | "UNDO" | "SUB" | "SUB_UNDO";
+
+/** Subs don't touch the score: no scoreVersion, and a 409 only drops subs. */
+export const isSubTap = (tap: Pick<QueuedTap, "kind">) =>
+  tap.kind === "SUB" || tap.kind === "SUB_UNDO";
 
 export interface QueuedTap {
   eventId: string;
@@ -16,6 +22,9 @@ export interface QueuedTap {
   team: TeamKey;
   playerId?: string;
   assistedBy?: string;
+  /** SUB: user ids of who goes off and who comes on. */
+  off?: string;
+  on?: string;
   /** Shown while it sends, e.g. "Goal · Chidi (Team A)". */
   label: string;
   /** The scoreVersion the referee's screen implied when they tapped. */
@@ -55,8 +64,15 @@ export const recordingQueueSlice = createSlice({
     removeTap: (state, { payload }: PayloadAction<string>) => {
       state.queue = state.queue.filter((tap) => tap.eventId !== payload);
     },
-    removeTapsForMatch: (state, { payload }: PayloadAction<string>) => {
-      state.queue = state.queue.filter((tap) => tap.matchId !== payload);
+    /** After a 409: the match's later score taps, or (subs) its later subs. */
+    removeTapsForMatch: (
+      state,
+      { payload }: PayloadAction<{ matchId: string; subs: boolean }>,
+    ) => {
+      state.queue = state.queue.filter(
+        (tap) =>
+          tap.matchId !== payload.matchId || isSubTap(tap) !== payload.subs,
+      );
     },
     setSending: (state, { payload }: PayloadAction<string | null>) => {
       state.sendingId = payload;
