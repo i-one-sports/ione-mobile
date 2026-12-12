@@ -11,11 +11,28 @@ import {
   Solid,
   T,
 } from "@/components/tournaments/ui";
-import { SheetPlayer } from "@/constants/lineupSample";
+import { LineupPlayer } from "@/components/typings/tournament";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
-import { initials } from "@/utils/tournament";
+import { initials, personName } from "@/utils/tournament";
 
 // Match team sheets and subs (LU01–LU07, match-lineups.md).
+
+/** A player as the sheet screens show them. */
+export interface SheetPlayer {
+  _id: string;
+  name: string;
+  /** GK, DF, MF or FW; "" when not set. */
+  position: string;
+}
+
+export const toSheetPlayer = (p: LineupPlayer): SheetPlayer => ({
+  _id: p._id,
+  name: personName(p),
+  position: p.position ?? "",
+});
+
+/** "Quarter-final 1 · 1 v 8" → "Quarter-final 1" */
+export const shortLabel = (label = "") => label.split(" · ")[0];
 
 export const firstName = (name: string) => name.split(" ")[0];
 export const fClock = (iso: string) => dayjs(iso).format("h:mm A");
@@ -114,12 +131,15 @@ export function TeamSheetCard({
   kickOff,
   dueAt,
   onPick,
+  onReminders,
 }: {
   home: string;
   away: string;
   kickOff: string;
   dueAt: string;
   onPick: () => void;
+  /** Opens LU01's reminders screen. */
+  onReminders?: () => void;
 }) {
   const c = useTournamentColors();
   const left = useTimeLeft(dueAt);
@@ -162,6 +182,18 @@ export function TeamSheetCard({
         </T>
       </View>
       <Solid title="Pick team" onPress={onPick} style={{ marginTop: px(24) }} />
+      {!!onReminders && (
+        <TouchableOpacity
+          onPress={onReminders}
+          hitSlop={8}
+          accessibilityRole="button"
+          style={{ alignSelf: "center", marginTop: px(20) }}
+        >
+          <T s={22} c="#999">
+            {"When you'll be reminded"}
+          </T>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
@@ -395,14 +427,17 @@ export function PlayerLine({
         </T>
       </View>
       <T s={26} w={bold ? "600" : "400"} numberOfLines={1} style={{ flex: 1 }}>
-        {full ? `${player.name} · ${player.position}` : player.name}
+        {full && player.position
+          ? `${player.name} · ${player.position}`
+          : player.name}
       </T>
     </View>
   );
 }
 
-/** LU06 · The referee swaps a player. Rolling subs: whoever goes off can
- * come back on. */
+/** LU06 · The referee swaps a player. "sub" (live): rolling subs, whoever
+ * goes off can come back on. "swap" (before kick-off, sheets locked): a
+ * starter who didn't turn up goes to the bench and a sub starts. */
 export function SubstitutionSheet({
   visible,
   team,
@@ -411,6 +446,9 @@ export function SubstitutionSheet({
   bench,
   onClose,
   onConfirm,
+  mode = "sub",
+  lastSub,
+  onUndo,
 }: {
   visible: boolean;
   team: string;
@@ -419,7 +457,12 @@ export function SubstitutionSheet({
   bench: SheetPlayer[];
   onClose: () => void;
   onConfirm: (off: SheetPlayer, on: SheetPlayer) => void;
+  mode?: "sub" | "swap";
+  /** "Ada on · Ese off": the sub "Undo last sub" takes back. */
+  lastSub?: string;
+  onUndo?: () => void;
 }) {
+  const swap = mode === "swap";
   const c = useTournamentColors();
   const [off, setOff] = useState<SheetPlayer | null>(null);
   const [on, setOn] = useState<SheetPlayer | null>(null);
@@ -471,18 +514,52 @@ export function SubstitutionSheet({
     </View>
   );
   return (
-    <Sheet visible={visible} title={`Substitution · ${team}`} onClose={close}>
+    <Sheet
+      visible={visible}
+      title={`${swap ? "Didn't turn up" : "Substitution"} · ${team}`}
+      onClose={close}
+    >
       <T s={23} c={c.sub} style={{ marginTop: px(-10), marginBottom: px(26) }}>
-        {`Live · ${clock} · rolling subs`}
+        {swap ? `Before kick-off · ${clock}` : `Live · ${clock} · rolling subs`}
       </T>
       <View style={{ flexDirection: "row", gap: px(26) }}>
-        {column("OFF", onPitch, off, setOff, c.red, c.redBg)}
-        {column("ON", bench, on, setOn, c.gDeep, c.mint)}
+        {column(
+          swap ? "DIDN'T COME" : "OFF",
+          onPitch,
+          off,
+          setOff,
+          c.red,
+          c.redBg,
+        )}
+        {column(
+          swap ? "STARTS INSTEAD" : "ON",
+          bench,
+          on,
+          setOn,
+          c.gDeep,
+          c.mint,
+        )}
       </View>
       <Note top={22}>
-        Players who go off can come back on. Goal pickers only list players on
-        the pitch.
+        {swap
+          ? "The team sheet changes: they go to the bench and don't get the match on their record unless they come on."
+          : "Players who go off can come back on. Only players who've been on the pitch can be picked as scorers."}
       </Note>
+      {!!onUndo && !!lastSub && (
+        <TouchableOpacity
+          onPress={() => {
+            onUndo();
+            close();
+          }}
+          hitSlop={8}
+          accessibilityRole="button"
+          style={{ alignSelf: "center", marginTop: px(22) }}
+        >
+          <T s={24} w="600" c={c.red}>
+            {`Undo last sub (${lastSub})`}
+          </T>
+        </TouchableOpacity>
+      )}
       <ButtonPair
         top={30}
         left={<Outline title="Cancel" onPress={close} />}
@@ -490,7 +567,9 @@ export function SubstitutionSheet({
           <Solid
             title={
               off && on
-                ? `${firstName(on.name)} on · ${firstName(off.name)} off`
+                ? swap
+                  ? `${firstName(on.name)} starts`
+                  : `${firstName(on.name)} on · ${firstName(off.name)} off`
                 : "Pick both"
             }
             disabled={!off || !on}

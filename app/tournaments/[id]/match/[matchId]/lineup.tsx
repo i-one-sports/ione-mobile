@@ -1,6 +1,7 @@
-import React, { useState } from "react";
-import { TouchableOpacity, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, TouchableOpacity, View } from "react-native";
 import dayjs from "dayjs";
+import { useLocalSearchParams } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { Toast } from "toastify-react-native";
 import {
@@ -18,31 +19,114 @@ import {
   MatchStrip,
   PitchView,
   PlayerLine,
+  SheetPlayer,
+  shortLabel,
+  toSheetPlayer,
+  useTimeLeft,
 } from "@/components/tournaments/Lineup";
-import { lineupSample as S, SheetPlayer } from "@/constants/lineupSample";
+import {
+  fetchMyLineup,
+  fetchTournamentMatch,
+  submitLineup,
+} from "@/api/tournamentsThunk";
+import { RejectValue } from "@/components/typings/api";
+import { Lineup as Sheet, TeamSide } from "@/components/typings/tournament";
+import useTournamentStream from "@/hooks/useTournamentStream";
+import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
-import { plural } from "@/utils/tournament";
+import { plural, showError } from "@/utils/tournament";
+
+const other = (side: TeamSide): TeamSide =>
+  side === "teamOne" ? "teamTwo" : "teamOne";
+
+const sourceNote = (sheet: Sheet) =>
+  sheet.source === "AUTO_LAST"
+    ? "Filled in from your last team sheet: you didn't send one in time."
+    : sheet.source === "AUTO_SQUAD"
+      ? "Filled in from your squad order: you didn't send one in time."
+      : null;
 
 // LU02 · Pick the team sheet: exactly playersPerSide starters on the
 // pitch, and any of the rest on the bench (subs are optional).
-// LU03 · Team sheet in: both teams are told; editable until the deadline.
-// Sample data: the server has no team sheets yet.
+// LU03 · Team sheet in: both teams are told; editable until the deadline
+// (dueAt, 30 minutes before kick-off), read-only after it.
 export default function Lineup() {
   const c = useTournamentColors();
-  const { match, home, away, playersPerSide: n } = S;
-  const [starters, setStarters] = useState(home.draft.starters);
-  const [subs, setSubs] = useState(home.draft.subs);
-  const [selected, setSelected] = useState<string | null>("chidi");
-  const [submitted, setSubmitted] = useState(false);
+  const dispatch = useAppDispatch();
+  const { id, matchId } = useLocalSearchParams<{
+    id: string;
+    matchId: string;
+  }>();
+  const data = useAppSelector((s) => s.tournaments.myLineup[matchId]);
+  const fixture = useAppSelector((s) => s.tournaments.matches[matchId]);
+  const { loadingMyLineup, errorMyLineup, loadingAction } = useAppSelector(
+    (s) => s.tournaments,
+  );
 
+  const [starters, setStarters] = useState<string[]>([]);
+  const [subs, setSubs] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  // Which load the draft was last filled from.
+  const [filledFrom, setFilledFrom] = useState<string | null>(null);
+
+  useEffect(() => {
+    dispatch(fetchMyLineup({ id, matchId }));
+    if (!fixture) dispatch(fetchTournamentMatch(matchId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dispatch, id, matchId]);
+
+  // Sheets lock at the deadline, or when the referee kicks off early.
+  useTournamentStream(id, true, (event) => {
+    if (event === "lineups.locked" || event === "schedule.shifted")
+      dispatch(fetchMyLineup({ id, matchId }));
+  });
+
+  // Fill the draft from the server's sheet: on load, and after a submit.
+  // No sheet yet: start empty and open the picker.
+  const sheetKey = data
+    ? `${data.matchId}:${data.lineup?.submittedAt ?? "none"}:${data.status}`
+    : null;
+  useEffect(() => {
+    if (!data || sheetKey === filledFrom) return;
+    setStarters(data.lineup?.starters.map((p) => p._id) ?? []);
+    setSubs(data.lineup?.subs.map((p) => p._id) ?? []);
+    setEditing(!data.lineup);
+    setSelected(null);
+    setFilledFrom(sheetKey);
+  }, [data, sheetKey, filledFrom]);
+
+  const left = useTimeLeft(data?.dueAt ?? new Date().toISOString());
+
+  if (!data)
+    return (
+      <Screen title="Team Sheet">
+        {loadingMyLineup || !errorMyLineup ? (
+          <ActivityIndicator color={c.g} style={{ marginTop: px(120) }} />
+        ) : (
+          <Note top={60}>{errorMyLineup}</Note>
+        )}
+      </Screen>
+    );
+
+  const n = data.playersPerSide;
+  const locked = data.status === "FINAL" || !!data.lineup?.locked || left <= 0;
+  const people = new Map<string, SheetPlayer>();
+  [
+    ...data.squad,
+    ...(data.lineup?.starters ?? []),
+    ...(data.lineup?.subs ?? []),
+  ].forEach((p) => people.set(p._id, toSheetPlayer(p)));
   const byId = (pid: string) =>
-    home.squad.find((p) => p._id === pid) as SheetPlayer;
+    people.get(pid) ?? { _id: pid, name: "Player", position: "" };
+
+  const squad = data.squad.map(toSheetPlayer);
   const onPitch = starters.map(byId);
-  const others = home.squad.filter((p) => !starters.includes(p._id));
+  const others = squad.filter((p) => !starters.includes(p._id));
   const bench = subs.map(byId);
   const notPicked = others.filter((p) => !subs.includes(p._id));
   const room = starters.length < n;
-  const due = fClock(match.lineupDueAt);
+  const due = fClock(data.dueAt);
 
   const start = (pid: string) => {
     if (!room) return;
@@ -62,7 +146,7 @@ export default function Lineup() {
     setStarters((x) => x.filter((s) => s !== p._id));
     setSelected(p._id);
   };
-  const submit = () => {
+  const submit = async () => {
     if (room) {
       const more = n - starters.length;
       Toast.show({
@@ -72,19 +156,36 @@ export default function Lineup() {
       });
       return;
     }
-    setSubmitted(true);
-    setSelected(null);
+    try {
+      await dispatch(submitLineup({ id, matchId, starters, subs })).unwrap();
+      // The answer refills the draft and closes the picker.
+    } catch (e) {
+      showError(e, "Couldn't send your team sheet");
+      // Locked in the meantime: show what the server has.
+      if ((e as RejectValue)?.details?.code === "LINEUP_LOCKED")
+        dispatch(fetchMyLineup({ id, matchId }));
+    }
   };
 
+  const mine = fixture?.[data.side]?.name ?? "Your team";
+  const theirs = fixture?.[other(data.side)]?.name ?? "Opponent";
   const strip = (
     <MatchStrip
-      home={home.name}
-      away={away.name}
-      line={`${match.short} · ${dayjs(match.kickOff).format("ddd D MMM")} · ${fClock(match.kickOff)} · ${match.pitch}`}
+      home={mine}
+      away={theirs}
+      line={[
+        shortLabel(data.label),
+        dayjs(data.slotStart).format("ddd D MMM"),
+        fClock(data.slotStart),
+        fixture?.pitch.name,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
     />
   );
 
-  if (submitted)
+  if (!editing || locked) {
+    const auto = data.lineup && sourceNote(data.lineup);
     return (
       <Screen title="Team Sheet">
         {strip}
@@ -101,41 +202,74 @@ export default function Lineup() {
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
             <T s={28} w="600">
-              Team sheet in
+              {locked ? "Final team sheet" : "Team sheet in"}
             </T>
-            <Feather name="check" size={px(30)} color={c.gDeep} />
+            <Feather
+              name={locked ? "lock" : "check"}
+              size={px(30)}
+              color={c.gDeep}
+            />
           </View>
           <T s={24} c={c.sub}>
-            {`Both teams have been notified. You can still change it until ${due}.`}
+            {locked
+              ? "It's locked now. If someone doesn't turn up, the referee can swap them for a sub."
+              : `Both teams have been notified. You can still change it until ${due}.`}
           </T>
-        </View>
-        <View style={{ marginTop: px(26) }}>
-          <PitchView starters={onPitch} playersPerSide={n} />
-        </View>
-        <T s={28} w="600" style={{ marginTop: px(32), marginBottom: px(16) }}>
-          {`Bench · ${bench.length}`}
-        </T>
-        {bench.length === 0 && <Note top={0}>{"No subs. That's fine."}</Note>}
-        {bench.map((p) => (
-          <Row key={p._id} style={{ minHeight: px(100), marginBottom: px(12) }}>
-            <PlayerLine player={p} full={false} />
-            <T s={22} c={c.sub}>
-              {p.position}
+          {!!auto && (
+            <T s={24} c={c.sub}>
+              {auto}
             </T>
-          </Row>
-        ))}
-        {notPicked.length > 0 && (
-          <Note top={4}>
-            {`Not picked: ${notPicked.map((p) => p.name).join(", ")}`}
+          )}
+        </View>
+        {data.lineup ? (
+          <>
+            <View style={{ marginTop: px(26) }}>
+              <PitchView starters={onPitch} playersPerSide={n} />
+            </View>
+            <T
+              s={28}
+              w="600"
+              style={{ marginTop: px(32), marginBottom: px(16) }}
+            >
+              {`Bench · ${bench.length}`}
+            </T>
+            {bench.length === 0 && (
+              <Note top={0}>{"No subs. That's fine."}</Note>
+            )}
+            {bench.map((p) => (
+              <Row
+                key={p._id}
+                style={{ minHeight: px(100), marginBottom: px(12) }}
+              >
+                <PlayerLine player={p} full={false} />
+                <T s={22} c={c.sub}>
+                  {p.position}
+                </T>
+              </Row>
+            ))}
+            {notPicked.length > 0 && (
+              <Note top={4}>
+                {`Not picked: ${notPicked.map((p) => p.name).join(", ")}`}
+              </Note>
+            )}
+          </>
+        ) : (
+          <Note top={30}>
+            {"No team sheet was sent. It's filled in when the sheets lock."}
           </Note>
         )}
-        <ButtonPair
-          top={34}
-          left={<Outline title="Edit" onPress={() => setSubmitted(false)} />}
-          right={<Solid title="Done" onPress={goBack} />}
-        />
+        {locked ? (
+          <Solid title="Done" onPress={goBack} style={{ marginTop: px(34) }} />
+        ) : (
+          <ButtonPair
+            top={34}
+            left={<Outline title="Edit" onPress={() => setEditing(true)} />}
+            right={<Solid title="Done" onPress={goBack} />}
+          />
+        )}
       </Screen>
     );
+  }
 
   return (
     <Screen title="Team Sheet">
@@ -231,10 +365,18 @@ export default function Lineup() {
       )}
 
       <Solid
-        title="Submit team sheet"
+        title={loadingAction ? "Sending…" : "Submit team sheet"}
         onPress={submit}
+        disabled={loadingAction}
         style={{ marginTop: px(30) }}
       />
+      {!!data.lineup && (
+        <Outline
+          title="Cancel changes"
+          onPress={() => setFilledFrom(null)}
+          style={{ marginTop: px(20) }}
+        />
+      )}
       <Note>{`Change it as often as you like until ${due}`}</Note>
     </Screen>
   );

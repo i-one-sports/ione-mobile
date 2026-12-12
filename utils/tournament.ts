@@ -388,3 +388,30 @@ export const prizeInputOf = (
   };
   return { champions: at(1), runnersUp: at(2), third: at(3) };
 };
+
+/**
+ * LU01: the captain's next match whose team sheet still isn't in and is
+ * still open (lineupDueAt ahead). entryId is the captain's entry.
+ */
+export function nextSheetDue(fixtures: Fixture[], entryId?: string) {
+  if (!entryId) return undefined;
+  const now = Date.now();
+  return fixtures
+    .filter((f) => {
+      const side =
+        f.teamOne?._id === entryId
+          ? "teamOne"
+          : f.teamTwo?._id === entryId
+            ? "teamTwo"
+            : null;
+      return (
+        !!side &&
+        !!f.teamOne &&
+        !!f.teamTwo &&
+        f.status === "SCHEDULED" &&
+        f.lineupStatus?.[side] === "MISSING" &&
+        new Date(f.lineupDueAt).getTime() > now
+      );
+    })
+    .sort((a, b) => a.slotStart.localeCompare(b.slotStart))[0];
+}

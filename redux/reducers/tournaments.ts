@@ -53,6 +53,12 @@ import {
   answerSuggestions,
   askAnotherPitch,
   withdrawTournament,
+  fetchMyLineup,
+  submitLineup,
+  fetchMatchLineups,
+  fetchPendingLineups,
+  recordSubstitution,
+  undoSubstitution,
 } from "@/api/tournamentsThunk";
 import {
   BracketResponse,
@@ -75,6 +81,9 @@ import {
   TournamentMatchDetail,
   TournamentPlayerStats,
   PitchAvailability,
+  MatchLineups,
+  MyLineup,
+  PendingLineup,
 } from "@/components/typings/tournament";
 
 /** A detail page: the full detail when signed in, the snapshot for guests. */
@@ -114,6 +123,18 @@ interface State {
   availability: Record<string, PitchAvailability>;
   /** The organiser's unpublished draw (seeds + fixtures). */
   draftFixtures: Record<string, GenerateFixturesResponse>;
+
+  // Team sheets (LU01–LU05)
+  /** The captain's own sheet and squad, by match id. */
+  myLineup: Record<string, MyLineup>;
+  loadingMyLineup: boolean;
+  errorMyLineup: string | null;
+  /** Both sheets, by match id. */
+  lineups: Record<string, MatchLineups>;
+  loadingLineups: boolean;
+  errorLineups: string | null;
+  /** Organiser: matches still missing a sheet, by tournament id. */
+  pendingLineups: Record<string, PendingLineup[]>;
 
   // T02–T04: kept here so Back doesn't lose input.
   draft: TournamentCreateForm;
@@ -217,6 +238,13 @@ const initialState: State = {
   standings: {},
   referees: {},
   draftFixtures: {},
+  myLineup: {},
+  loadingMyLineup: false,
+  errorMyLineup: null,
+  lineups: {},
+  loadingLineups: false,
+  errorLineups: null,
+  pendingLineups: {},
   matches: {},
   live: {},
   stats: {},
@@ -299,6 +327,7 @@ const actions = [
   respondTournamentRefereeInvite,
   swapTournamentMatchReferee,
   voteTournamentAward,
+  submitLineup,
   // Recording taps are left out: they queue, and never block the buttons.
   startTournamentMatch,
   endTournamentMatch,
@@ -467,6 +496,53 @@ const tournamentsSlice = createSlice({
         if (t) t.fundsReleased = true;
       })
 
+      // Team sheets
+      .addCase(fetchMyLineup.pending, (state) => {
+        state.loadingMyLineup = true;
+        state.errorMyLineup = null;
+      })
+      .addCase(fetchMyLineup.fulfilled, (state, { payload, meta }) => {
+        state.loadingMyLineup = false;
+        state.myLineup[meta.arg.matchId] = payload;
+      })
+      .addCase(fetchMyLineup.rejected, (state, action) => {
+        state.loadingMyLineup = false;
+        state.errorMyLineup = msg(action, "Couldn't load your team sheet");
+      })
+      // Shows at once on the fixture badge and both-sheets view; the
+      // lineup.updated stream event brings the rest.
+      .addCase(submitLineup.fulfilled, (state, { payload, meta }) => {
+        const { id, matchId } = meta.arg;
+        state.myLineup[matchId] = payload;
+        const fixture = state.fixtures[id]?.fixtures.find(
+          (f) => f._id === matchId,
+        );
+        if (fixture) fixture.lineupStatus[payload.side] = payload.status;
+        const both = state.lineups[matchId];
+        const side = both?.[payload.side];
+        if (both && side && payload.lineup)
+          both[payload.side] = {
+            ...side,
+            status: payload.status,
+            ...payload.lineup,
+          };
+      })
+      .addCase(fetchMatchLineups.pending, (state) => {
+        state.loadingLineups = true;
+        state.errorLineups = null;
+      })
+      .addCase(fetchMatchLineups.fulfilled, (state, { payload, meta }) => {
+        state.loadingLineups = false;
+        state.lineups[meta.arg.matchId] = payload;
+      })
+      .addCase(fetchMatchLineups.rejected, (state, action) => {
+        state.loadingLineups = false;
+        state.errorLineups = msg(action, "Couldn't load the team sheets");
+      })
+      .addCase(fetchPendingLineups.fulfilled, (state, { payload, meta }) => {
+        state.pendingLineups[meta.arg] = payload ?? [];
+      })
+
       .addCase(fetchTournamentMatch.fulfilled, (state, { payload }) => {
         if (payload?._id) state.matches[payload._id] = payload;
       })
@@ -608,6 +684,8 @@ const tournamentsSlice = createSlice({
           recordTournamentGoal.fulfilled,
           changeTournamentScore.fulfilled,
           endTournamentMatch.fulfilled,
+          recordSubstitution.fulfilled,
+          undoSubstitution.fulfilled,
         ),
         (state, { payload }) => {
           if (payload?._id) state.live[payload._id] = payload;

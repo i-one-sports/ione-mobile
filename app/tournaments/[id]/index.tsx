@@ -47,6 +47,7 @@ import {
   fDates,
   fHours,
   naira,
+  nextSheetDue,
   personName,
   placeName,
   plural,
@@ -128,7 +129,12 @@ export default function TournamentDetails() {
     if (event === "bracket.updated" || event === "match.updated") {
       if (format && format !== "LEAGUE") dispatch(fetchBracket(id));
     }
-    if (event === "match.updated" || event === "schedule.shifted")
+    if (
+      event === "match.updated" ||
+      event === "schedule.shifted" ||
+      event === "lineup.updated" ||
+      event === "lineups.locked"
+    )
       dispatch(fetchFixtures(id));
     if (event === "standings.updated" && format !== "KNOCKOUT")
       dispatch(fetchStandings(id));
@@ -228,17 +234,9 @@ export default function TournamentDetails() {
     />
   ) : null;
 
-  // LU01: the captain's next match whose team sheet is still open (due 30
-  // minutes before kick-off). The server doesn't say yet whether it's in.
+  // LU01: the captain's next match whose team sheet isn't in yet.
   const sheetDue = myTeam?.isCaptain
-    ? list
-        .filter(
-          (f) =>
-            f.status === "SCHEDULED" &&
-            (f.teamOne?._id === myTeam._id || f.teamTwo?._id === myTeam._id) &&
-            new Date(f.slotStart).getTime() - 30 * 60000 > Date.now(),
-        )
-        .sort((a, b) => a.slotStart.localeCompare(b.slotStart))[0]
+    ? nextSheetDue(list, myTeam._id)
     : undefined;
 
   const openMatch = (f: Fixture) =>
@@ -546,12 +544,16 @@ export default function TournamentDetails() {
             home={sheetDue.teamOne.name}
             away={sheetDue.teamTwo.name}
             kickOff={sheetDue.slotStart}
-            dueAt={new Date(
-              new Date(sheetDue.slotStart).getTime() - 30 * 60000,
-            ).toISOString()}
+            dueAt={sheetDue.lineupDueAt}
             onPick={() =>
               router.push({
                 pathname: "/tournaments/[id]/match/[matchId]/lineup",
+                params: { id, matchId: sheetDue._id },
+              })
+            }
+            onReminders={() =>
+              router.push({
+                pathname: "/tournaments/[id]/team-sheet-due",
                 params: { id, matchId: sheetDue._id },
               })
             }
