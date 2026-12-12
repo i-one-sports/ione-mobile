@@ -1,5 +1,6 @@
 import React, { ReactNode, useState } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -749,15 +750,20 @@ const useBox = (): ViewStyle => {
 export function Field({
   label,
   prefix,
+  suffix,
   ...input
-}: TextInputProps & { label?: string; prefix?: string }) {
+}: TextInputProps & { label?: string; prefix?: string; suffix?: string }) {
   const c = useTournamentColors();
   const box = useBox();
   return (
     <View>
       {label && <Label>{label}</Label>}
       <View style={box}>
-        {prefix && <T s={30}>{prefix}</T>}
+        {prefix && (
+          <T s={30} style={{ marginRight: px(14) }}>
+            {prefix}
+          </T>
+        )}
         <TextInput
           accessibilityLabel={label ?? input.placeholder}
           placeholderTextColor={c.sub + "90"}
@@ -770,6 +776,11 @@ export function Field({
             fontSize: px(30),
           }}
         />
+        {suffix && (
+          <T s={28} c={c.sub} style={{ marginLeft: px(14) }}>
+            {suffix}
+          </T>
+        )}
       </View>
     </View>
   );
@@ -945,6 +956,147 @@ export function SelectField({
         onClose={() => setOpen(false)}
       />
     </>
+  );
+}
+/**
+ * One field you can type in or pick from. Tapping it opens a bottom sheet with
+ * a box to type in and the choices under it, narrowing as you type. Anything
+ * typed that isn't on the list can be used as it is.
+ */
+export function ComboField({
+  label,
+  value,
+  options,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  placeholder?: string;
+  onChange: (value: string) => void;
+}) {
+  const c = useTournamentColors();
+  const box = useBox();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const needle = draft.trim().toLowerCase();
+  const shown = options.filter(
+    (o) => !needle || o.toLowerCase().includes(needle),
+  );
+  const exact = options.some((o) => o.toLowerCase() === needle);
+  const close = () => {
+    Keyboard.dismiss();
+    setOpen(false);
+  };
+  const pick = (v: string) => {
+    onChange(v.trim());
+    close();
+  };
+  const row = {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: px(20),
+    paddingVertical: px(26),
+    borderBottomWidth: px(2),
+    borderBottomColor: c.line,
+  } as const;
+  return (
+    <View>
+      {label && <Label>{label}</Label>}
+      <TouchableOpacity
+        onPress={() => {
+          // A city typed before comes back in the box; a listed one starts fresh.
+          setDraft(options.includes(value) ? "" : value);
+          setOpen(true);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={`${label} ${value}`}
+        style={box}
+      >
+        <T
+          s={30}
+          numberOfLines={1}
+          c={value ? undefined : c.sub + "90"}
+          style={{ flex: 1 }}
+        >
+          {value || placeholder}
+        </T>
+        <Ionicons
+          name="chevron-down"
+          size={SELECT_CHEVRON_SIZE}
+          color={c.sub}
+        />
+      </TouchableOpacity>
+      <Sheet visible={open} title={label} onClose={close}>
+        <View style={box}>
+          <Feather name="search" size={px(34)} color={c.sub} />
+          <TextInput
+            accessibilityLabel={`Type a ${label.toLowerCase()}`}
+            placeholder={placeholder ?? "Type to search or add"}
+            placeholderTextColor={c.sub + "90"}
+            autoCapitalize="words"
+            autoCorrect={false}
+            returnKeyType="done"
+            value={draft}
+            onChangeText={setDraft}
+            onSubmitEditing={() => !!draft.trim() && pick(draft)}
+            style={{
+              flex: 1,
+              height: "100%",
+              marginLeft: px(16),
+              padding: 0,
+              color: c.ink,
+              fontSize: px(30),
+            }}
+          />
+        </View>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          style={{ maxHeight: px(760), marginTop: px(12) }}
+        >
+          {!!needle && !exact && (
+            <TouchableOpacity
+              onPress={() => pick(draft)}
+              accessibilityRole="button"
+              style={row}
+            >
+              <Feather name="plus-circle" size={px(36)} color={c.gDeep} />
+              <T
+                s={29}
+                w="600"
+                c={c.gDeep}
+                style={{ flex: 1 }}
+                numberOfLines={1}
+              >
+                {`Use “${draft.trim()}”`}
+              </T>
+            </TouchableOpacity>
+          )}
+          {shown.map((o) => {
+            const on = o === value;
+            return (
+              <TouchableOpacity
+                key={o}
+                onPress={() => pick(o)}
+                accessibilityRole="button"
+                style={row}
+              >
+                <T s={30} w={on ? "700" : "400"} style={{ flex: 1 }}>
+                  {o}
+                </T>
+                {on && <Feather name="check" size={px(36)} color={c.gDeep} />}
+              </TouchableOpacity>
+            );
+          })}
+          {!shown.length && !needle && (
+            <T s={26} c={c.sub} style={{ paddingVertical: px(26) }}>
+              No choices yet. Type one above.
+            </T>
+          )}
+        </ScrollView>
+      </Sheet>
+    </View>
   );
 }
 /** A field that opens the calendar, keeping the time of day. */

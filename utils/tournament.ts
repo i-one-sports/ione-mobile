@@ -338,7 +338,7 @@ export function toCreatePayload(
     name: d.name.trim(),
     squadSize: d.squadSize,
     playersPerSide: d.playersPerSide,
-    city: d.city,
+    city: d.city.trim(),
     pitches: pitchesInput(d),
     entry: {
       mode: d.feeMode,

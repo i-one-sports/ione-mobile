@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { TouchableOpacity, View } from "react-native";
 import dayjs from "dayjs";
+import { Feather } from "@expo/vector-icons";
 import { TournamentCreateForm } from "@/components/typings/tournament";
 import { setTournamentDraft } from "@/redux/reducers/tournaments";
 import { useAppDispatch, useAppSelector } from "@/redux/store";
@@ -224,10 +225,10 @@ export default function When() {
                       borderRadius: px(16),
                       alignItems: "center",
                       justifyContent: "center",
-                      backgroundColor: on ? c.block : c.seg,
+                      backgroundColor: on ? c.g : c.seg,
                     }}
                   >
-                    <T s={28} w="600" c={on ? c.g : c.ink}>
+                    <T s={28} w="700" c={on ? c.onG : c.sub}>
                       {LETTER[w]}
                     </T>
                   </TouchableOpacity>
@@ -259,11 +260,18 @@ export default function When() {
                     <View
                       key={key}
                       style={{
-                        backgroundColor: c.mint,
-                        borderRadius: px(16),
-                        paddingHorizontal: px(28),
-                        paddingVertical: px(22),
+                        backgroundColor: c.card,
+                        borderWidth: px(2),
+                        borderColor: c.rowLine,
+                        borderRadius: px(24),
+                        paddingHorizontal: px(30),
+                        paddingVertical: px(24),
                         gap: px(20),
+                        shadowColor: "#000",
+                        shadowOpacity: 0.04,
+                        shadowRadius: 6,
+                        shadowOffset: { width: 0, height: 2 },
+                        elevation: 1,
                       }}
                     >
                       <View
@@ -367,25 +375,47 @@ export default function When() {
 
           <View
             style={{
-              backgroundColor: "#111111",
-              borderRadius: px(20),
-              padding: px(30),
-              gap: px(10),
+              backgroundColor: c.mint,
+              borderWidth: px(3),
+              borderColor: c.g + "55",
+              borderRadius: px(28),
+              padding: px(32),
+              gap: px(18),
             }}
           >
-            <T s={30} w="700" c="#FFFFFF">
-              {`${days.length} playing ${days.length === 1 ? "day" : "days"} · ${rangeText}`}
-            </T>
-            <T s={23} c="#999999">
-              Tap a date to add or remove it
-            </T>
             <View
               style={{
                 flexDirection: "row",
-                flexWrap: "wrap",
-                gap: px(12),
-                marginTop: px(10),
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: px(16),
               }}
+            >
+              <T s={32} w="700" style={{ flex: 1 }}>
+                {`${days.length} playing ${days.length === 1 ? "day" : "days"}`}
+              </T>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: px(12),
+                  backgroundColor: c.card,
+                  borderRadius: 99,
+                  paddingHorizontal: px(24),
+                  paddingVertical: px(10),
+                }}
+              >
+                <Feather name="calendar" size={px(28)} color={c.gDeep} />
+                <T s={26} w="700" c={c.gDeep}>
+                  {rangeText}
+                </T>
+              </View>
+            </View>
+            <T s={24} c={c.sub}>
+              Tap a date to add or remove it
+            </T>
+            <View
+              style={{ flexDirection: "row", flexWrap: "wrap", gap: px(12) }}
             >
               {range.map((date) => {
                 const on = isPlayed(d, date);
@@ -397,20 +427,20 @@ export default function When() {
                     accessibilityLabel={dayjs(date).format("dddd D MMMM")}
                     accessibilityState={{ checked: on }}
                     style={{
-                      paddingHorizontal: px(16),
-                      paddingVertical: px(10),
-                      borderRadius: px(12),
+                      width: px(96),
+                      alignItems: "center",
+                      paddingVertical: px(12),
+                      borderRadius: px(18),
                       borderWidth: px(2),
-                      borderColor: on ? "#00FF94" : "#333333",
-                      backgroundColor: on ? "#00FF94" : "transparent",
+                      borderColor: on ? c.g : c.line,
+                      backgroundColor: on ? c.g : c.card,
                     }}
                   >
-                    <T
-                      s={23}
-                      w={on ? "600" : "400"}
-                      c={on ? "#000000" : "#999999"}
-                    >
-                      {dayjs(date).format("ddd D")}
+                    <T s={20} w="600" c={on ? c.onG : c.sub}>
+                      {dayjs(date).format("ddd")}
+                    </T>
+                    <T s={30} w="700" c={on ? c.onG : c.ink}>
+                      {dayjs(date).format("D")}
                     </T>
                   </TouchableOpacity>
                 );

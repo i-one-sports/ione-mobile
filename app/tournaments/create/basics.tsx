@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
 import {
   ButtonPair,
+  ComboField,
   Field,
   goBack,
   Label,
@@ -31,6 +32,10 @@ const HINT: Record<TournamentFormat, string> = {
   LEAGUE: "Everyone plays everyone · most points wins",
   GROUPS_KNOCKOUT: "Groups of about 4 · top 2 go to the knockouts",
 };
+// Minutes per half (a match is 2 halves). 5–45 is the range the app has always
+// sent (10–90 minutes in total).
+const HALF_MIN = 5;
+const HALF_MAX = 45;
 const range = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => from + i);
 // The backend's limits: 2–32 teams; a league needs 3; groups (about 4 teams
@@ -64,13 +69,24 @@ export default function Basics() {
   const set = (change: Partial<TournamentCreateForm>) =>
     dispatch(setTournamentDraft(change));
   const days = playingDays(d);
+
+  // Match length: the 2 halves are fixed, the minutes per half are typed.
+  const [half, setHalf] = useState(String(Math.round(d.matchLengthMin / 2)));
+  const halfOk = Number(half) >= HALF_MIN && Number(half) <= HALF_MAX;
+  // City: pick one from the list, or type one that isn't on it.
+  const listed = (TOURNAMENT_CITIES as readonly string[]).includes(d.city);
+
   const problem = !days.length
     ? "Pick at least one playing day"
     : days.length > MAX_DAYS
       ? `A tournament can have up to ${MAX_DAYS} playing days. You've picked ${days.length}.`
       : days.some((x) => x.end <= x.start)
         ? "Each day must finish after it starts"
-        : null;
+        : !halfOk
+          ? `Each half must be ${HALF_MIN}–${HALF_MAX} minutes`
+          : !d.city.trim()
+            ? "Pick a city or type one"
+            : null;
   const ready = !!d.name.trim() && !problem;
 
   return (
@@ -146,22 +162,39 @@ export default function Basics() {
             )}
             onChange={(v) => set({ squadSize: Number(v) })}
           />
-          <SelectField
+          <Field
             label="Match length"
-            value={String(d.matchLengthMin)}
-            options={opts(
-              [10, 20, 30, 40, 50, 60, 90],
-              (n) => `2 × ${n / 2} min`,
-            )}
-            onChange={(v) => set({ matchLengthMin: Number(v) })}
+            prefix="2 ×"
+            suffix="min"
+            keyboardType="number-pad"
+            maxLength={2}
+            placeholder="15"
+            value={half}
+            onChangeText={(t) => {
+              const v = t.replace(/\D/g, "");
+              setHalf(v);
+              const n = Number(v);
+              if (n >= HALF_MIN && n <= HALF_MAX)
+                set({ matchLengthMin: n * 2 });
+            }}
           />
         </Pair>
-        <SelectField
+        <ComboField
           label="City"
+          placeholder="Select or type a city"
           value={d.city}
-          options={TOURNAMENT_CITIES.map((x) => ({ value: x, label: x }))}
-          onChange={(city) => set({ city, pitches: [] })}
+          options={[...TOURNAMENT_CITIES]}
+          onChange={(city) =>
+            set({ city, pitches: city === d.city ? d.pitches : [] })
+          }
         />
+        {!listed && !!d.city.trim() && (
+          <Note top={0}>
+            {
+              "Pitches are listed by city, so a city that isn't on the list may have none yet."
+            }
+          </Note>
+        )}
         <When />
       </View>
     </Screen>
