@@ -127,7 +127,6 @@ export default function CreateTeam() {
         <SelectField
           label="City"
           value={city}
-          caret
           options={TOURNAMENT_CITIES.map((x) => ({ label: x, value: x }))}
           onChange={setCity}
         />

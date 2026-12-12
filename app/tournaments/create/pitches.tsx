@@ -139,8 +139,28 @@ export default function Pitches() {
     );
 
   return (
-    <Screen title="Create Tournament">
-      <Steps n={2} />
+    <Screen
+      title="Create Tournament"
+      top={<Steps n={2} />}
+      footer={
+        <ButtonPair
+          top={0}
+          left={<Outline title="Back" onPress={goBack} />}
+          right={
+            <Solid
+              title="Next"
+              disabled={
+                !d.pitches.length ||
+                !fits ||
+                !!clashing.length ||
+                !!empty.length
+              }
+              onPress={() => router.push("/tournaments/create/entry")}
+            />
+          }
+        />
+      }
+    >
       <View
         style={{
           backgroundColor: c.block,
@@ -345,19 +365,6 @@ export default function Pitches() {
           }
         </Note>
       )}
-      <ButtonPair
-        top={32}
-        left={<Outline title="Back" onPress={goBack} />}
-        right={
-          <Solid
-            title="Next"
-            disabled={
-              !d.pitches.length || !fits || !!clashing.length || !!empty.length
-            }
-            onPress={() => router.push("/tournaments/create/entry")}
-          />
-        }
-      />
     </Screen>
   );
 }

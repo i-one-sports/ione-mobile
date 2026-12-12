@@ -33,6 +33,11 @@ const light = {
   amber: "#F59E0B",
   amberBg: "#FFF7E6",
   redBg: "#FDECEC",
+  // Badge text on tinted backgrounds (darker than the icon/accent colours).
+  neutralTag: "#EFF1F3",
+  neutralText: "#5B6470",
+  amberText: "#B45309",
+  redText: "#D92D20",
   banner: "#EDFFF8",
   bannerLine: "#00FF94",
 };
@@ -60,6 +65,10 @@ export const tournamentDark: TournamentColors = {
   amber: "#F59E0B",
   amberBg: "#2A2210",
   redBg: "#2B1212",
+  neutralTag: "#222222",
+  neutralText: "#A0A7B0",
+  amberText: "#F5B14C",
+  redText: "#FF6B61",
   banner: "#0D1F17",
   bannerLine: "#00FF94",
 };

@@ -81,6 +81,10 @@ interface ScreenProps {
   onBack?: () => void;
   /** At the right of the header, e.g. a ⋯ menu. */
   right?: ReactNode;
+  /** Stays under the header while the content scrolls (e.g. the step bar). */
+  top?: ReactNode;
+  /** Stays at the bottom while the content scrolls (e.g. Back / Next). */
+  footer?: ReactNode;
 }
 export function Screen({
   children,
@@ -90,6 +94,8 @@ export function Screen({
   background,
   onBack,
   right,
+  top: pinned,
+  footer,
 }: ScreenProps) {
   const c = useTournamentColors();
   const { top, bottom } = useSafeAreaInsets();
@@ -134,13 +140,25 @@ export function Screen({
           {right}
         </View>
       )}
+      {!!pinned && (
+        <View
+          style={{
+            paddingHorizontal: 20,
+            paddingTop: 14,
+            paddingBottom: 6,
+            backgroundColor: background ?? c.bg,
+          }}
+        >
+          {pinned}
+        </View>
+      )}
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
-          paddingTop: 16,
+          paddingTop: pinned ? 8 : 16,
           paddingHorizontal: 20,
-          paddingBottom: bottom + 40,
+          paddingBottom: footer ? 24 : bottom + 40,
         }}
       >
         {!!lines?.filter(Boolean).length && (
@@ -155,6 +173,20 @@ export function Screen({
         {banner && <View style={{ marginBottom: 16 }}>{banner}</View>}
         {children}
       </ScrollView>
+      {!!footer && (
+        <View
+          style={{
+            paddingHorizontal: 20,
+            paddingTop: 14,
+            paddingBottom: bottom + 12,
+            borderTopWidth: 1,
+            borderTopColor: c.line,
+            backgroundColor: background ?? c.bg,
+          }}
+        >
+          {footer}
+        </View>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -255,24 +287,58 @@ export const ButtonPair = ({
 );
 
 // ── Small pieces ──
-/** Squared label: KNOCKOUT, REGISTERED… */
-export function Tag({ text, dark }: { text: string; dark?: boolean }) {
+export type TagTone = "mint" | "neutral" | "amber" | "red";
+/**
+ * Squared label: KNOCKOUT, REGISTERED… `tone` picks a soft tinted look (mint is
+ * the default). `dark` is the older black badge, kept for screens that use it.
+ * `dot` adds a small status dot, for live items.
+ */
+export function Tag({
+  text,
+  dark,
+  tone,
+  dot,
+}: {
+  text: string;
+  dark?: boolean;
+  tone?: TagTone;
+  dot?: boolean;
+}) {
   const c = useTournamentColors();
+  const tones: Record<TagTone, { bg: string; fg: string }> = {
+    mint: { bg: c.mintTag, fg: c.gDeep },
+    neutral: { bg: c.neutralTag, fg: c.neutralText },
+    amber: { bg: c.amberBg, fg: c.amberText },
+    red: { bg: c.redBg, fg: c.redText },
+  };
+  const look = tone
+    ? tones[tone]
+    : dark
+      ? { bg: c.block, fg: c.g }
+      : tones.mint;
   return (
     <View
       style={{
-        backgroundColor: dark ? c.block : c.mintTag,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: px(10),
+        backgroundColor: look.bg,
         borderRadius: px(12),
         paddingHorizontal: px(18),
         paddingVertical: px(8),
       }}
     >
-      <T
-        s={22}
-        w="700"
-        c={dark ? c.g : c.gDeep}
-        style={{ letterSpacing: px(1) }}
-      >
+      {dot && (
+        <View
+          style={{
+            width: px(12),
+            height: px(12),
+            borderRadius: px(6),
+            backgroundColor: look.fg,
+          }}
+        />
+      )}
+      <T s={22} w="700" c={look.fg} style={{ letterSpacing: px(1) }}>
         {text}
       </T>
     </View>
@@ -708,6 +774,8 @@ export function Field({
     </View>
   );
 }
+/** Size of the chevron on every dropdown field. */
+const SELECT_CHEVRON_SIZE = 12;
 export function PressField({
   label,
   value,
@@ -734,8 +802,13 @@ export function PressField({
           {value}
         </T>
         {icon === "caret" && (
-          // The app's dropdown icon (as on the session screens).
-          <Ionicons name="chevron-down" size={16} color="gray" />
+          // The one dropdown chevron: every select in the tournament screens
+          // goes through SelectField / PressField, so change it here only.
+          <Ionicons
+            name="chevron-down"
+            size={SELECT_CHEVRON_SIZE}
+            color={c.sub}
+          />
         )}
         {icon === "calendar" && (
           <Feather name="calendar" size={px(34)} color={c.sub} />
@@ -847,13 +920,11 @@ export function SelectField({
   label,
   value,
   options,
-  caret,
   onChange,
 }: {
   label: string;
   value: string;
   options: Option[];
-  caret?: boolean;
   onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);

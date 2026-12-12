@@ -1,4 +1,5 @@
 /* eslint-disable react-hooks/exhaustive-deps */
+import "@/utils/appearance";
 import { getUser, registerDeviceToken } from "@/api/authThunks";
 import { flushRecordingQueue } from "@/api/recordingQueueThunk";
 import { getMyBadges } from "@/api/badgesThunk";

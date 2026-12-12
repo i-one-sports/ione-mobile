@@ -125,9 +125,24 @@ export default function Entry() {
   );
 
   return (
-    <Screen title="Create Tournament">
-      <Steps n={3} />
-      <View style={{ marginTop: px(36) }}>
+    <Screen
+      title="Create Tournament"
+      top={<Steps n={3} />}
+      footer={
+        <ButtonPair
+          top={0}
+          left={<Outline title="Back" onPress={goBack} />}
+          right={
+            <Solid
+              title="Send for approval"
+              disabled={!!problem || loadingAction}
+              onPress={send}
+            />
+          }
+        />
+      }
+    >
+      <View>
         <Label>Entry fee</Label>
         <Segmented
           options={FEES}
@@ -190,17 +205,6 @@ export default function Entry() {
         {problem ??
           "Entry fees are held by i-One and reach your wallet when you confirm the teams. You pay pitch hire and prizes yourself. Leave prizes empty for a trophy."}
       </Note>
-      <ButtonPair
-        top={28}
-        left={<Outline title="Back" onPress={goBack} />}
-        right={
-          <Solid
-            title="Send for approval"
-            disabled={!!problem || loadingAction}
-            onPress={send}
-          />
-        }
-      />
     </Screen>
   );
 }

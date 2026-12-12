@@ -10,8 +10,10 @@ import {
 import { router, useFocusEffect } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Outline, T } from "@/components/tournaments/ui";
+import { T } from "@/components/tournaments/ui";
 import TournamentCard from "@/components/tournaments/TournamentCard";
+import CreateFab from "@/components/tournaments/CreateFab";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { ThemedText } from "@/components/ThemedText";
 import { TournamentFormat } from "@/components/typings/tournament";
 import {
@@ -22,12 +24,17 @@ import {
 import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { resetTournamentDraft } from "@/redux/reducers/tournaments";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
-import { formatLabel } from "@/utils/tournament";
 
 // "MINE": tournaments I organise, drafts and ones waiting for pitch owners
 // included (the public list only has open, running and finished ones).
 type Filter = TournamentFormat | "MINE" | null;
-const FILTERS: Filter[] = [null, "KNOCKOUT", "LEAGUE", "GROUPS_KNOCKOUT"];
+// One line of tabs (short labels so five fit across a phone).
+const FILTER_TABS: { key: NonNullable<Filter> | "ALL"; label: string }[] = [
+  { key: "ALL", label: "All" },
+  { key: "KNOCKOUT", label: "Knockout" },
+  { key: "LEAGUE", label: "League" },
+  { key: "GROUPS_KNOCKOUT", label: "Groups" },
+];
 
 // T01 · Tournaments
 export default function Tournaments() {
@@ -110,211 +117,198 @@ export default function Tournaments() {
     !!listPagination &&
     listPagination.page * listPagination.limit < listPagination.total;
 
+  const createTournament = () => {
+    // Fresh defaults (a week from today) for every new tournament.
+    dispatch(resetTournamentDraft());
+    router.push("/tournaments/create/basics");
+  };
+
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg }}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
-          tintColor={c.g}
-          colors={[c.g]}
-        />
-      }
-      onScroll={({ nativeEvent: e }) => {
-        const nearEnd =
-          e.layoutMeasurement.height + e.contentOffset.y >
-          e.contentSize.height - 400;
-        if (nearEnd && more && !loadingList)
-          load((listPagination?.page ?? 1) + 1);
-      }}
-      scrollEventThrottle={200}
-      contentContainerStyle={{
-        paddingTop: top + px(10),
-        paddingHorizontal: px(48),
-        paddingBottom: bottom + px(160),
-      }}
-    >
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      {/* Title, search and filters stay put; only the cards scroll. */}
       <View
         style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
+          paddingTop: top + px(10),
+          paddingHorizontal: px(48),
+          backgroundColor: c.bg,
         }}
       >
-        <ThemedText
-          style={{ fontSize: 22, fontWeight: "800", letterSpacing: -0.5 }}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
         >
-          Tournaments
-        </ThemedText>
-        <View style={{ flexDirection: "row", gap: px(14) }}>
-          {isAuthenticated && (
-            <TouchableOpacity
-              onPress={() => router.push("/teams")}
-              accessibilityRole="button"
+          <ThemedText
+            style={{ fontSize: 22, fontWeight: "800", letterSpacing: -0.5 }}
+          >
+            Tournaments
+          </ThemedText>
+          <View style={{ flexDirection: "row", gap: px(14) }}>
+            {isAuthenticated && (
+              <TouchableOpacity
+                onPress={() => router.push("/teams")}
+                accessibilityRole="button"
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: px(14),
+                  borderWidth: px(3),
+                  borderColor: c.gDeep,
+                  borderRadius: 99,
+                  paddingHorizontal: px(24),
+                  paddingVertical: px(6),
+                }}
+              >
+                <Feather name="users" size={px(28)} color={c.gDeep} />
+                <T s={26} w="600" c={c.gDeep}>
+                  My teams
+                </T>
+              </TouchableOpacity>
+            )}
+            <View
               style={{
                 flexDirection: "row",
                 alignItems: "center",
                 gap: px(14),
-                borderWidth: px(3),
-                borderColor: c.gDeep,
+                backgroundColor: c.mintTag,
                 borderRadius: 99,
                 paddingHorizontal: px(24),
-                paddingVertical: px(6),
+                paddingVertical: px(8),
               }}
             >
-              <Feather name="users" size={px(28)} color={c.gDeep} />
+              <Feather name="map-pin" size={px(28)} color={c.gDeep} />
               <T s={26} w="600" c={c.gDeep}>
-                My teams
+                Lagos
               </T>
-            </TouchableOpacity>
-          )}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: px(14),
-              backgroundColor: c.mintTag,
-              borderRadius: 99,
-              paddingHorizontal: px(24),
-              paddingVertical: px(8),
-            }}
-          >
-            <Feather name="map-pin" size={px(28)} color={c.gDeep} />
-            <T s={26} w="600" c={c.gDeep}>
-              Lagos
-            </T>
+            </View>
           </View>
+        </View>
+
+        <TextInput
+          value={q}
+          onChangeText={setQ}
+          placeholder="Search tournaments or pitches"
+          placeholderTextColor={c.sub + "A0"}
+          style={{
+            height: px(102),
+            marginTop: px(36),
+            borderWidth: px(3),
+            borderColor: c.line,
+            borderRadius: px(20),
+            paddingHorizontal: px(30),
+            color: c.ink,
+            fontSize: px(29),
+          }}
+        />
+
+        <View style={{ marginVertical: px(28) }}>
+          <SegmentedControl
+            tabs={[
+              ...FILTER_TABS,
+              ...(isAuthenticated
+                ? [{ key: "MINE" as const, label: "Mine" }]
+                : []),
+            ]}
+            activeTab={filter ?? "ALL"}
+            onTabChange={(key) => setFilter(key === "ALL" ? null : key)}
+            isDark={false}
+          />
         </View>
       </View>
 
-      {isAuthenticated && (invites > 0 || refereeing > 0) && (
-        <TouchableOpacity
-          onPress={() => router.push("/tournaments/refereeing")}
-          accessibilityRole="button"
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: px(20),
-            marginTop: px(30),
-            backgroundColor: invites ? c.amberBg : c.banner,
-            borderLeftWidth: px(9),
-            borderLeftColor: invites ? c.amber : c.bannerLine,
-            borderRadius: px(16),
-            paddingHorizontal: px(28),
-            paddingVertical: px(22),
-          }}
-        >
-          <Feather name="flag" size={px(34)} color={c.ink} />
-          <T s={27} w="600" style={{ flex: 1 }}>
-            {invites
-              ? `${invites} referee ${invites === 1 ? "invite" : "invites"} to answer`
-              : `You're refereeing ${refereeing} ${refereeing === 1 ? "pitch" : "pitches"}`}
-          </T>
-          <Feather name="chevron-right" size={px(36)} color={c.ink} />
-        </TouchableOpacity>
-      )}
-
-      <TextInput
-        value={q}
-        onChangeText={setQ}
-        placeholder="Search tournaments or pitches"
-        placeholderTextColor={c.sub + "A0"}
-        style={{
-          height: px(102),
-          marginTop: px(36),
-          borderWidth: px(3),
-          borderColor: c.line,
-          borderRadius: px(20),
-          paddingHorizontal: px(30),
-          color: c.ink,
-          fontSize: px(29),
+      <ScrollView
+        style={{ flex: 1, backgroundColor: c.bg }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={refresh}
+            tintColor={c.g}
+            colors={[c.g]}
+          />
+        }
+        onScroll={({ nativeEvent: e }) => {
+          const nearEnd =
+            e.layoutMeasurement.height + e.contentOffset.y >
+            e.contentSize.height - 400;
+          if (nearEnd && more && !loadingList)
+            load((listPagination?.page ?? 1) + 1);
         }}
-      />
-
-      <View
-        style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
-          gap: px(18),
-          marginVertical: px(28),
+        scrollEventThrottle={200}
+        contentContainerStyle={{
+          paddingTop: px(4),
+          paddingHorizontal: px(48),
+          paddingBottom: bottom + px(380),
         }}
       >
-        {[...FILTERS, ...(isAuthenticated ? (["MINE"] as const) : [])].map(
-          (f) => {
-            const on = f === filter;
-            return (
-              <TouchableOpacity
-                key={f ?? "all"}
-                onPress={() => setFilter(f)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                style={{
-                  backgroundColor: on ? c.g : c.chip,
-                  borderRadius: px(12),
-                  paddingHorizontal: px(21),
-                  paddingVertical: px(9),
-                }}
+        {isAuthenticated && (invites > 0 || refereeing > 0) && (
+          <TouchableOpacity
+            onPress={() => router.push("/tournaments/refereeing")}
+            accessibilityRole="button"
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: px(20),
+              marginBottom: px(28),
+              backgroundColor: invites ? c.amberBg : c.banner,
+              borderLeftWidth: px(9),
+              borderLeftColor: invites ? c.amber : c.bannerLine,
+              borderRadius: px(16),
+              paddingHorizontal: px(28),
+              paddingVertical: px(22),
+            }}
+          >
+            <Feather name="flag" size={px(34)} color={c.ink} />
+            <T s={27} w="600" style={{ flex: 1 }}>
+              {invites
+                ? `${invites} referee ${invites === 1 ? "invite" : "invites"} to answer`
+                : `You're refereeing ${refereeing} ${refereeing === 1 ? "pitch" : "pitches"}`}
+            </T>
+            <Feather name="chevron-right" size={px(36)} color={c.ink} />
+          </TouchableOpacity>
+        )}
+
+        <View style={{ gap: px(27) }}>
+          {list.map((t) => (
+            <TournamentCard
+              key={t._id}
+              tournament={t}
+              showStatus={showMine}
+              onPress={() => router.push(`/tournaments/${t._id}`)}
+            />
+          ))}
+          {loading && !refreshing && (
+            <ActivityIndicator color={c.g} style={{ marginVertical: px(40) }} />
+          )}
+          {!list.length && !loading && (
+            <View style={{ alignItems: "center", paddingVertical: px(90) }}>
+              <T s={32} w="600">
+                {error
+                  ? "Couldn't load tournaments"
+                  : showMine
+                    ? "You haven't created one yet"
+                    : "No tournaments found"}
+              </T>
+              <T
+                s={26}
+                c={error ? c.gDeep : c.sub}
+                onPress={error ? () => load() : undefined}
               >
-                <T s={27} w="600" c={on ? c.onG : c.ink}>
-                  {f === "MINE" ? "Mine" : f ? formatLabel[f] : "All"}
-                </T>
-              </TouchableOpacity>
-            );
-          },
-        )}
-      </View>
+                {error
+                  ? "Tap to try again"
+                  : isAuthenticated
+                    ? "Try another search, or create one."
+                    : "Try another search."}
+              </T>
+            </View>
+          )}
+        </View>
+      </ScrollView>
 
-      <View style={{ gap: px(27) }}>
-        {list.map((t) => (
-          <TournamentCard
-            key={t._id}
-            tournament={t}
-            showStatus={showMine}
-            onPress={() => router.push(`/tournaments/${t._id}`)}
-          />
-        ))}
-        {loading && !refreshing && (
-          <ActivityIndicator color={c.g} style={{ marginVertical: px(40) }} />
-        )}
-        {!list.length && !loading && (
-          <View style={{ alignItems: "center", paddingVertical: px(90) }}>
-            <T s={32} w="600">
-              {error
-                ? "Couldn't load tournaments"
-                : showMine
-                  ? "You haven't created one yet"
-                  : "No tournaments found"}
-            </T>
-            <T
-              s={26}
-              c={error ? c.gDeep : c.sub}
-              onPress={error ? () => load() : undefined}
-            >
-              {error
-                ? "Tap to try again"
-                : isAuthenticated
-                  ? "Try another search, or create one."
-                  : "Try another search."}
-            </T>
-          </View>
-        )}
-      </View>
-
-      {isAuthenticated && (
-        <Outline
-          title="Create New Tournament"
-          onPress={() => {
-            // Fresh defaults (a week from today) for every new tournament.
-            dispatch(resetTournamentDraft());
-            router.push("/tournaments/create/basics");
-          }}
-          icon={<Feather name="plus" size={px(40)} color={c.gDeep} />}
-          style={{ marginTop: px(36) }}
-        />
-      )}
-    </ScrollView>
+      {isAuthenticated && <CreateFab onCreate={createTournament} />}
+    </View>
   );
 }

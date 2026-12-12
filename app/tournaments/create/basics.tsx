@@ -74,9 +74,27 @@ export default function Basics() {
   const ready = !!d.name.trim() && !problem;
 
   return (
-    <Screen title="Create Tournament">
-      <Steps n={1} />
-      <View style={{ gap: px(26), marginTop: px(36) }}>
+    <Screen
+      title="Create Tournament"
+      top={<Steps n={1} />}
+      footer={
+        <>
+          {!!problem && <Note top={0}>{problem}</Note>}
+          <ButtonPair
+            top={problem ? 16 : 0}
+            left={<Outline title="Cancel" onPress={goBack} />}
+            right={
+              <Solid
+                title="Next"
+                disabled={!ready}
+                onPress={() => router.push("/tournaments/create/pitches")}
+              />
+            }
+          />
+        </>
+      }
+    >
+      <View style={{ gap: px(26) }}>
         <Field
           label="Tournament name"
           value={d.name}
@@ -103,7 +121,6 @@ export default function Basics() {
         <Pair>
           <SelectField
             label="Teams"
-            caret
             value={String(d.teamCount)}
             options={opts(TEAMS[d.format])}
             onChange={(v) => set({ teamCount: Number(v) })}
@@ -141,24 +158,12 @@ export default function Basics() {
         </Pair>
         <SelectField
           label="City"
-          caret
           value={d.city}
           options={TOURNAMENT_CITIES.map((x) => ({ value: x, label: x }))}
           onChange={(city) => set({ city, pitches: [] })}
         />
         <When />
       </View>
-      {!!problem && <Note top={20}>{problem}</Note>}
-      <ButtonPair
-        left={<Outline title="Cancel" onPress={goBack} />}
-        right={
-          <Solid
-            title="Next"
-            disabled={!ready}
-            onPress={() => router.push("/tournaments/create/pitches")}
-          />
-        }
-      />
     </Screen>
   );
 }
