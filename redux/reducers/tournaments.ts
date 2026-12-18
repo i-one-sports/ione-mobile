@@ -47,6 +47,7 @@ import {
   resolveTournamentResult,
   giveTournamentWalkover,
   rescheduleTournamentFrom,
+  postponeTournamentMatches,
   fetchTournamentStats,
   fetchPitchAvailability,
   availabilityKey,
@@ -335,6 +336,7 @@ const actions = [
   resolveTournamentResult,
   giveTournamentWalkover,
   rescheduleTournamentFrom,
+  postponeTournamentMatches,
 ] as const;
 
 const tournamentsSlice = createSlice({

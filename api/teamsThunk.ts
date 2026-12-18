@@ -64,9 +64,13 @@ export const joinTeamWithCode = createAsyncThunk<
 );
 
 // A player leaves (userId = me) or the captain removes someone. Doesn't take
-// them out of a squad already entered in a tournament.
+// them out of a squad already entered in a tournament: stillInSquads lists
+// the running ones that still have them, so the app can offer to.
 export const removeTeamMember = createAsyncThunk<
-  { removed: boolean },
+  {
+    removed: boolean;
+    stillInSquads?: { tournamentId: string; name: string; entryId: string }[];
+  },
   { teamId: string; userId: string },
   AsyncThunkConfig
 >("teams/removePlayer", async ({ teamId, userId }, thunkAPI) =>

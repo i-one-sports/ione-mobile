@@ -16,6 +16,9 @@ import {
   MatchLineups,
   MyLineup,
   PendingLineup,
+  PostponeInput,
+  SubReason,
+  PostponeResult,
   MyTeam,
   MyTournamentRefereeing,
   OwnerTournamentBooking,
@@ -710,6 +713,8 @@ interface LineupChange {
   /** User ids. */
   off: string;
   on: string;
+  /** Optional; left out when the referee doesn't say. */
+  reason?: SubReason;
 }
 
 // While LIVE: rolling subs (whoever went off can come back on).
@@ -816,6 +821,17 @@ export const rescheduleTournamentFrom = createAsyncThunk<
     }),
     thunkAPI,
   ),
+);
+
+// Organiser: move a whole day's unplayed matches, or picked ones, to
+// another day. Each keeps its pitch and order. A date the pitch doesn't
+// have yet is added (needs mustFinishBy); a day left empty is released.
+export const postponeTournamentMatches = createAsyncThunk<
+  PostponeResult,
+  { id: string } & PostponeInput,
+  AsyncThunkConfig
+>("tournaments/postpone", async ({ id, ...body }, thunkAPI) =>
+  apiCall(axiosInstance.post(`/tournaments/${id}/postpone`, body), thunkAPI),
 );
 
 // Goals, assists, clean sheets per player (signed in).

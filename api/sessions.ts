@@ -45,12 +45,21 @@ export const nearByLocation = createAsyncThunk<
   apiCall(axiosInstance.get("/location/nearby", { params: payload }), thunkAPI),
 );
 
+// Every unfinished session, newest first. The server ignores lat/lng here
+// (it isn't a nearby search) and defaults to 6 per page, so ask for a
+// page big enough for the Sessions tab's date strip.
+const ALL_SESSIONS_LIMIT = 50;
 export const allSessions = createAsyncThunk<
   AllSessionsResponse,
   sessionPayload,
   AsyncThunkConfig
->("/all", async (payload, thunkAPI) =>
-  apiCall(axiosInstance.get("/sessions/all", { params: payload }), thunkAPI),
+>("/all", async (_payload, thunkAPI) =>
+  apiCall(
+    axiosInstance.get("/sessions/all", {
+      params: { page: 1, limit: ALL_SESSIONS_LIMIT },
+    }),
+    thunkAPI,
+  ),
 );
 
 // GET /sessions/my-current — the calling user's active session (or null)

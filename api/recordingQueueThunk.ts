@@ -57,6 +57,7 @@ const sendTap = (tap: QueuedTap, dispatch: AppDispatch): Promise<any> => {
           eventId: tap.eventId,
           off: tap.off as string,
           on: tap.on as string,
+          ...(tap.reason && { reason: tap.reason }),
         }),
       );
     if (tap.kind === "SUB_UNDO")

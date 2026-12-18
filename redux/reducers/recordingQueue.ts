@@ -1,6 +1,7 @@
 import { logOut } from "@/api/authThunks";
 import { TeamKey } from "@/components/typings/match";
 import { PayloadAction, createSlice } from "@reduxjs/toolkit";
+import { SubReason } from "@/components/typings/tournament";
 
 // Recording taps saved on the phone before they're sent, so a bad network
 // or an app restart never loses a goal. Sent one at a time, in order.
@@ -25,6 +26,7 @@ export interface QueuedTap {
   /** SUB: user ids of who goes off and who comes on. */
   off?: string;
   on?: string;
+  reason?: SubReason;
   /** Shown while it sends, e.g. "Goal · Chidi (Team A)". */
   label: string;
   /** The scoreVersion the referee's screen implied when they tapped. */

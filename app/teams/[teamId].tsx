@@ -23,6 +23,8 @@ import {
   removeTeamMember,
   resetTeamInvite,
 } from "@/api/teamsThunk";
+import { removeTeamPlayer, updateEntrySquad } from "@/api/tournamentsThunk";
+import { RejectValue } from "@/components/typings/api";
 import { useAppDispatch, useAppSelector } from "@/redux/store";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import { personName, showError, statusLabel } from "@/utils/tournament";
@@ -69,12 +71,62 @@ export default function TeamPage() {
   const captain = team.isCaptain;
   const others = team.players.filter((p) => !p.isCaptain);
 
+  // Leaving the team keeps them in squads already entered. Offer to take
+  // them out there too: the captain edits the squad, a player leaves it.
+  const offerSquads = (
+    userId: string,
+    who: string,
+    squads: { tournamentId: string; name: string; entryId: string }[],
+  ) => {
+    const self = userId === me;
+    const names = squads.map((s) => s.name).join(", ");
+    Alert.alert(
+      self
+        ? `You're still in the ${names} squad`
+        : `Still in the ${names} squad`,
+      self
+        ? "Leave the squad too? You won't play for the team in that tournament."
+        : `Remove ${who} there too? They won't play for the team in that tournament.`,
+      [
+        { text: self ? "Stay in it" : "Keep them", style: "cancel" },
+        {
+          text: self ? "Leave squad" : "Remove from squad",
+          style: "destructive",
+          onPress: () =>
+            Promise.all(
+              squads.map((s) =>
+                (self
+                  ? dispatch(
+                      removeTeamPlayer({
+                        id: s.tournamentId,
+                        entryId: s.entryId,
+                        userId,
+                      }),
+                    ).unwrap()
+                  : dispatch(
+                      updateEntrySquad({
+                        id: s.tournamentId,
+                        entryId: s.entryId,
+                        add: [],
+                        remove: [userId],
+                      }),
+                    ).unwrap()
+                ).catch((e) =>
+                  showError(e, `Couldn't change the ${s.name} squad`),
+                ),
+              ),
+            ),
+        },
+      ],
+    );
+  };
+
   const remove = (userId: string, who: string) =>
     Alert.alert(
       userId === me ? `Leave ${team.name}?` : `Remove ${who}?`,
       userId === me
         ? "You can join again later with the team's invite link."
-        : "They stay in any squad already entered in a tournament.",
+        : "Squads already entered in a tournament keep them until you remove them there.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -83,7 +135,11 @@ export default function TeamPage() {
           onPress: () =>
             dispatch(removeTeamMember({ teamId, userId }))
               .unwrap()
-              .then(() => userId === me && goBack())
+              .then((r) => {
+                if (r.stillInSquads?.length)
+                  offerSquads(userId, who, r.stillInSquads);
+                if (userId === me) goBack();
+              })
               .catch((e) => showError(e, "Couldn't remove the player")),
         },
       ],
@@ -93,7 +149,7 @@ export default function TeamPage() {
     const who = personName(team.players.find((p) => p._id === userId));
     Alert.alert(
       `Make ${who} captain?`,
-      "They'll run the team and its tournament entries. You stay a player.",
+      "They'll run the team and its tournament entries, and join those squads if they aren't in them. You stay a player.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -101,7 +157,22 @@ export default function TeamPage() {
           onPress: () =>
             dispatch(handOverCaptaincy({ teamId, userId }))
               .unwrap()
-              .catch((e) => showError(e, "Couldn't hand over")),
+              .catch((e: RejectValue) => {
+                // The new captain joins each running tournament squad, so
+                // nothing changes if a squad can't take them.
+                const code = e?.details?.code;
+                if (code === "CAPTAIN_IN_OTHER_ENTRY")
+                  return Alert.alert(
+                    `${who} can't be captain yet`,
+                    `${(e.msg ?? "").replace("The new captain", `${who}`)}. A captain has to be in the team's squad, and a player can only be in one team per tournament.`,
+                  );
+                if (code === "SQUAD_FULL")
+                  return Alert.alert(
+                    `${who} can't be captain yet`,
+                    `${e.msg ?? "A tournament squad is full"}, so ${who} can't join it as captain.`,
+                  );
+                showError(e, "Couldn't hand over");
+              }),
         },
       ],
     );

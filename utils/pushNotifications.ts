@@ -168,6 +168,17 @@ export function extractNotificationTarget(
   if (type === "REFEREE_INVITE" && tournamentId) {
     return { pathname: "/tournaments/refereeing" };
   }
+  // Owners: matches were postponed (a day added or given back). That push
+  // carries bookingId, so open the booking.
+  if (
+    type === "TOURNAMENT_BOOKING_UPDATE" &&
+    typeof payload?.bookingId === "string"
+  ) {
+    return {
+      pathname: "/owner/tournament-booking/[bookingId]",
+      params: { bookingId: payload.bookingId },
+    };
+  }
   // Owners: the organiser answered their suggested hours, or withdrew. The
   // push has no bookingId, so open the requests list.
   if (type === "TOURNAMENT_BOOKING_UPDATE") {

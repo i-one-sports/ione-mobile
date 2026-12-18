@@ -1,11 +1,18 @@
 import React, { useEffect, useRef } from "react";
-import { Animated, View } from "react-native";
+import { Animated, DimensionValue, View } from "react-native";
+import { px, useTournamentColors } from "@/constants/tournamentTheme";
 
 interface Props {
   isDark: boolean;
 }
 
+/**
+ * A grey stand-in for TournamentCard while the list loads, laid out the
+ * same way (name and tag, date, pitch, the three facts, the teams bar) and
+ * pulsing like SessionSkeletonCard.
+ */
 export function TournamentSkeletonCard({ isDark }: Props) {
+  const c = useTournamentColors();
   const pulse = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -23,9 +30,7 @@ export function TournamentSkeletonCard({ isDark }: Props) {
         }),
       ]),
     );
-
     loop.start();
-
     return () => loop.stop();
   }, [pulse]);
 
@@ -33,83 +38,68 @@ export function TournamentSkeletonCard({ isDark }: Props) {
     inputRange: [0, 1],
     outputRange: [0.4, 0.9],
   });
-
   const bone = isDark ? "#242424" : "#E8E8E8";
-  const border = isDark ? "#1E1E1E" : "#DFDFDF";
+
+  const bar = (width: DimensionValue, height: number) => (
+    <View
+      style={{
+        width,
+        height: px(height),
+        borderRadius: px(height / 2),
+        backgroundColor: bone,
+      }}
+    />
+  );
+  const line = (width: DimensionValue) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: px(14) }}>
+      {bar(px(32), 32)}
+      {bar(width, 24)}
+    </View>
+  );
+  const fact = (align: "flex-start" | "flex-end") => (
+    <View style={{ flex: 1, alignItems: align, gap: px(10) }}>
+      {bar("45%", 18)}
+      {bar("70%", 26)}
+    </View>
+  );
 
   return (
     <Animated.View
       style={{
         opacity,
-        marginBottom: 12,
-        borderBottomWidth: 1,
-        borderBottomColor: border,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
+        backgroundColor: c.card,
+        borderWidth: px(2),
+        borderColor: c.rowLine,
+        borderRadius: px(28),
+        padding: px(32),
+        gap: px(18),
       }}
     >
       <View
         style={{
           flexDirection: "row",
-          alignItems: "center",
           justifyContent: "space-between",
+          alignItems: "center",
         }}
       >
-        {/* Tournament initials / polygon skeleton */}
-        <View
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 20,
-            backgroundColor: bone,
-          }}
-        />
-
-        {/* Tournament name skeleton */}
-        <View
-          style={{
-            flex: 1,
-            marginLeft: 12,
-            marginRight: 16,
-          }}
-        >
-          <View
-            style={{
-              height: 16,
-              width: "70%",
-              maxWidth: 220,
-              borderRadius: 8,
-              backgroundColor: bone,
-            }}
-          />
-        </View>
-
-        {/* Divider + chevron skeleton */}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-          }}
-        >
-          <View
-            style={{
-              height: 48,
-              width: 1.5,
-              backgroundColor: bone,
-              marginRight: 8,
-            }}
-          />
-
-          <View
-            style={{
-              width: 24,
-              height: 24,
-              borderRadius: 12,
-              backgroundColor: bone,
-            }}
-          />
-        </View>
+        {bar("60%", 34)}
+        {bar(px(130), 34)}
       </View>
+
+      <View style={{ gap: px(14) }}>
+        {line("55%")}
+        {line("40%")}
+      </View>
+
+      <View style={{ height: px(2), backgroundColor: c.rowLine }} />
+
+      <View style={{ flexDirection: "row", gap: px(20) }}>
+        {fact("flex-start")}
+        {fact("flex-start")}
+        {fact("flex-end")}
+      </View>
+
+      {bar("100%", 10)}
     </Animated.View>
   );
 }

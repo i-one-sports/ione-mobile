@@ -210,6 +210,11 @@ export default function TournamentBooking() {
           text: `You suggested ${fClock(d.startTime, d.mustFinishBy)} · waiting for the organiser`,
           color: c.amber,
         };
+      case "RELEASED":
+        return {
+          text: "Released · matches moved to another day, free for sessions",
+          color: c.sub,
+        };
       default:
         return { text: fClock(d.startTime, d.mustFinishBy), color: c.sub };
     }
