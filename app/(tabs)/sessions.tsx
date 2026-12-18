@@ -1,4 +1,7 @@
 import { allSessions, getMyCurrentSession } from "@/api/sessions";
+import { fetchTournaments } from "@/api/tournamentsThunk";
+import TournamentCard from "@/components/tournaments/TournamentCard";
+import { resetTournamentDraft } from "@/redux/reducers/tournaments";
 import CustomDatePicker from "@/components/modals/CustomDatePicker";
 import { DateStrip } from "@/components/sessions/DateStrip";
 import { SessionCard } from "@/components/sessions/session-card";
@@ -73,6 +76,12 @@ export default function SessionsScreen({
   const { all, loadingAll, errorAll, myCurrentSession } = useAppSelector(
     (s) => s.sessions,
   );
+  // The Tournament tab lists real tournaments (/tournaments), not sessions.
+  const {
+    list: tournaments,
+    loadingList: loadingTournaments,
+    errorList: errorTournaments,
+  } = useAppSelector((s) => s.tournaments);
 
   // Coming back from a session (joined, left, deleted, paid): refresh the
   // pinned "current session" card.
@@ -89,6 +98,15 @@ export default function SessionsScreen({
   useEffect(() => {
     loadSessions();
   }, [loadSessions]);
+
+  const loadTournaments = useCallback(
+    () => dispatch(fetchTournaments()),
+    [dispatch],
+  );
+  // On open too, so the tab's count is right before it's tapped.
+  useEffect(() => {
+    loadTournaments();
+  }, [loadTournaments]);
 
   useEffect(() => {
     const today = new Date();
@@ -159,8 +177,39 @@ export default function SessionsScreen({
     });
   }, [all, user]);
 
+  // Cancelled sessions stay in /sessions/all (the server never marks them
+  // finished). Keep one only for its members, until its start time.
+  const visibleMatches = useMemo(() => {
+    const now = Date.now();
+    return formattedMatches.filter((m) => {
+      if (!m.cancelled) return true;
+      const start = m.sessionData?.startTime
+        ? new Date(m.sessionData.startTime).getTime()
+        : null;
+      return m.joined && (start === null || start > now);
+    });
+  }, [formattedMatches]);
+
+  const sameDay = (iso: string, day: Date) => {
+    const d = new Date(iso);
+    return (
+      d.getFullYear() === day.getFullYear() &&
+      d.getMonth() === day.getMonth() &&
+      d.getDate() === day.getDate()
+    );
+  };
+  const filteredTournaments = useMemo(
+    () =>
+      selectedDate
+        ? tournaments.filter((t) =>
+            (t.days ?? []).some((d) => sameDay(d.startsAt, selectedDate)),
+          )
+        : tournaments,
+    [tournaments, selectedDate],
+  );
+
   const filteredMatches = useMemo(() => {
-    let list = formattedMatches;
+    let list = visibleMatches;
     if (activeTab === "friendlies")
       list = list.filter((m) => m.matchType.toLowerCase() === "friendly");
     else if (activeTab === "tournaments")
@@ -179,7 +228,7 @@ export default function SessionsScreen({
       });
     }
     return list;
-  }, [formattedMatches, activeTab, selectedDate]);
+  }, [visibleMatches, activeTab, selectedDate]);
 
   const matchTypeForTab: Record<SessionTab, string> = {
     all: "",
@@ -193,13 +242,15 @@ export default function SessionsScreen({
       TABS.map((t) => ({
         ...t,
         count:
-          t.key === "all"
-            ? formattedMatches.length
-            : formattedMatches.filter(
-                (m) => m.matchType.toLowerCase() === matchTypeForTab[t.key],
-              ).length,
+          t.key === "tournaments"
+            ? tournaments.length
+            : t.key === "all"
+              ? visibleMatches.length
+              : visibleMatches.filter(
+                  (m) => m.matchType.toLowerCase() === matchTypeForTab[t.key],
+                ).length,
       })),
-    [formattedMatches],
+    [visibleMatches, tournaments.length],
   );
 
   const handleDatePress = (item: DateItem) => {
@@ -211,12 +262,22 @@ export default function SessionsScreen({
     setRefreshing(true);
     await Promise.all([
       loadSessions(),
+      loadTournaments(),
       isGuest ? null : dispatch(getMyCurrentSession()),
     ]);
     setRefreshing(false);
-  }, [loadSessions, isGuest, dispatch]);
+  }, [loadSessions, loadTournaments, isGuest, dispatch]);
+
+  const onTournaments = activeTab === "tournaments";
+  const createTournament = () => {
+    if (!requireSignIn("create a tournament")) return;
+    // Fresh defaults (a week from today), as on the Tournaments tab.
+    dispatch(resetTournamentDraft());
+    router.push("/tournaments/create/basics");
+  };
 
   const handleNewGame = () => {
+    if (onTournaments) return createTournament();
     if (!requireSignIn("start a game")) return;
     const route = TAB_ROUTE_MAP[activeTab];
     router.push(
@@ -229,7 +290,21 @@ export default function SessionsScreen({
     );
   };
 
-  const showSkeletons = loadingAll || refreshing;
+  const showSkeletons =
+    refreshing ||
+    (onTournaments ? loadingTournaments && !tournaments.length : loadingAll);
+  const listError = onTournaments ? errorTournaments : errorAll;
+  const dayText = selectedDate?.toLocaleDateString("en-US", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+  const kind =
+    activeTab === "tournaments"
+      ? "tournaments"
+      : activeTab === "friendlies"
+        ? "friendlies"
+        : "sessions";
 
   return (
     <SafeAreaScreen style={{ backgroundColor: screenBg }}>
@@ -328,7 +403,7 @@ export default function SessionsScreen({
             [1, 2, 3].map((n) => (
               <SessionSkeletonCard key={n} isDark={isDark} />
             ))
-          ) : errorAll ? (
+          ) : listError ? (
             <View style={{ alignItems: "center", paddingVertical: 60 }}>
               <Ionicons name="wifi-outline" size={40} color={mutedText} />
               <Text
@@ -339,10 +414,12 @@ export default function SessionsScreen({
                   textAlign: "center",
                 }}
               >
-                {errorAll}
+                {listError}
               </Text>
               <TouchableOpacity
-                onPress={() => loadSessions()}
+                onPress={() =>
+                  onTournaments ? loadTournaments() : loadSessions()
+                }
                 style={{
                   marginTop: 16,
                   backgroundColor: "#00FF94",
@@ -354,14 +431,38 @@ export default function SessionsScreen({
                 <Text style={{ fontWeight: "700", fontSize: 13 }}>Retry</Text>
               </TouchableOpacity>
             </View>
+          ) : onTournaments ? (
+            filteredTournaments.length === 0 ? (
+              <EmptyState
+                icon="trophy-outline"
+                title="No tournaments found"
+                message={
+                  selectedDate
+                    ? `No tournaments on ${dayText}. Try another day or clear the filter.`
+                    : "No tournaments are open right now. Create one!"
+                }
+                ctaLabel="Create a tournament"
+                ctaIcon="add"
+                onCta={createTournament}
+                isDark={isDark}
+              />
+            ) : (
+              filteredTournaments.map((t) => (
+                <TournamentCard
+                  key={t._id}
+                  tournament={t}
+                  onPress={() => router.push(`/tournaments/${t._id}`)}
+                />
+              ))
+            )
           ) : filteredMatches.length === 0 ? (
             <EmptyState
               icon="football-outline"
-              title="No sessions found"
+              title={`No ${kind} found`}
               message={
                 selectedDate
-                  ? "No sessions on this date. Try another day or clear the filter."
-                  : "No sessions nearby yet. Start one!"
+                  ? `No ${kind} on ${dayText}. Try another day or clear the filter.`
+                  : `No ${kind} open right now. Start one!`
               }
               ctaLabel="Start a Game"
               ctaIcon="add"

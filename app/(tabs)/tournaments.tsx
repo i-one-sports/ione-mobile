@@ -5,6 +5,7 @@ import {
   ScrollView,
   TextInput,
   TouchableOpacity,
+  useColorScheme,
   View,
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
@@ -13,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { T } from "@/components/tournaments/ui";
 import TournamentCard from "@/components/tournaments/TournamentCard";
 import CreateFab from "@/components/tournaments/CreateFab";
+import { TournamentSkeletonCard } from "@/components/tournaments/tournament-skeleton-card";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { ThemedText } from "@/components/ThemedText";
 import { TournamentFormat } from "@/components/typings/tournament";
@@ -39,6 +41,7 @@ const FILTER_TABS: { key: NonNullable<Filter> | "ALL"; label: string }[] = [
 // T01 · Tournaments
 export default function Tournaments() {
   const c = useTournamentColors();
+  const isDark = useColorScheme() === "dark";
   const { top, bottom } = useSafeAreaInsets();
   const dispatch = useAppDispatch();
   const { isAuthenticated } = useAppSelector((s) => s.auth);
@@ -58,6 +61,9 @@ export default function Tournaments() {
   const showMine = filter === "MINE";
   const format = showMine ? null : filter;
   const [refreshing, setRefreshing] = useState(false);
+  // Scrolling to the end loads the next page under the cards (a spinner);
+  // anything else loads a fresh list (grey cards in place of the old ones).
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const load = useCallback(
     (page = 1) =>
@@ -106,6 +112,8 @@ export default function Tournaments() {
     : publicList;
   const loading = showMine ? loadingMine : loadingList;
   const error = showMine ? errorMine : errorList;
+  // A new filter, search or first open: the old cards would be wrong.
+  const freshLoad = loading && !refreshing && !loadingMore;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -234,8 +242,12 @@ export default function Tournaments() {
           const nearEnd =
             e.layoutMeasurement.height + e.contentOffset.y >
             e.contentSize.height - 400;
-          if (nearEnd && more && !loadingList)
-            load((listPagination?.page ?? 1) + 1);
+          if (nearEnd && more && !loadingList) {
+            setLoadingMore(true);
+            load((listPagination?.page ?? 1) + 1).finally(() =>
+              setLoadingMore(false),
+            );
+          }
         }}
         scrollEventThrottle={200}
         contentContainerStyle={{
@@ -272,15 +284,20 @@ export default function Tournaments() {
         )}
 
         <View style={{ gap: px(27) }}>
-          {list.map((t) => (
-            <TournamentCard
-              key={t._id}
-              tournament={t}
-              showStatus={showMine}
-              onPress={() => router.push(`/tournaments/${t._id}`)}
-            />
-          ))}
-          {loading && !refreshing && (
+          {!freshLoad &&
+            list.map((t) => (
+              <TournamentCard
+                key={t._id}
+                tournament={t}
+                showStatus={showMine}
+                onPress={() => router.push(`/tournaments/${t._id}`)}
+              />
+            ))}
+          {freshLoad &&
+            [1, 2, 3].map((n) => (
+              <TournamentSkeletonCard key={n} isDark={isDark} />
+            ))}
+          {loading && loadingMore && (
             <ActivityIndicator color={c.g} style={{ marginVertical: px(40) }} />
           )}
           {!list.length && !loading && (

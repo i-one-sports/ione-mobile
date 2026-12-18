@@ -5,7 +5,7 @@ import { Fixture } from "@/components/typings/tournament";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import dayjs from "dayjs";
 import { sideName } from "@/utils/tournament";
-import { Note, T } from "./ui";
+import { Note, T, Tag } from "./ui";
 
 // T12 · Fixtures
 export default function FixtureList({
@@ -94,6 +94,12 @@ export default function FixtureList({
                   <Feather name="arrow-right" size={px(40)} color={c.ink} />
                 ) : null}
               </View>
+              {!scored && !!f.postponed && (
+                <PostponedBadge
+                  postponed={f.postponed}
+                  slotStart={f.slotStart}
+                />
+              )}
               {!scored && known && !!f.lineupStatus && (
                 <SheetsBadge status={f.lineupStatus} />
               )}
@@ -102,6 +108,30 @@ export default function FixtureList({
         );
       })}
       {note && <Note top={18}>{note}</Note>}
+    </View>
+  );
+}
+
+/** Red POSTPONED tag, "was Fri 18 Dec, 7 PM → Sat 19 Dec, 6:36 PM · Rain".
+ * `from` stays the first kick-off however often it moves. */
+function PostponedBadge({
+  postponed,
+  slotStart,
+}: {
+  postponed: NonNullable<Fixture["postponed"]>;
+  slotStart: string;
+}) {
+  const c = useTournamentColors();
+  const when = (iso: string) => {
+    const d = dayjs(iso);
+    return d.format(d.minute() ? "ddd D MMM, h:mm A" : "ddd D MMM, h A");
+  };
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: px(12) }}>
+      <Tag text="POSTPONED" tone="red" />
+      <T s={22} c={c.sub} numberOfLines={2} style={{ flex: 1 }}>
+        {`${when(postponed.from)} → ${when(slotStart)}${postponed.reason ? ` · ${postponed.reason}` : ""}`}
+      </T>
     </View>
   );
 }

@@ -20,7 +20,13 @@ export type TournamentPrizeType = "WINNER_TAKES_ALL" | "TOP_THREE" | "OTHER";
  * day waits for the owner, otherwise APPROVED. */
 export type TournamentPitchStatus = "PENDING" | "APPROVED" | "DECLINED";
 /** SUGGESTED: the owner offered other hours; the organiser answers. */
-export type PitchDayStatus = "PENDING" | "APPROVED" | "DECLINED" | "SUGGESTED";
+export type PitchDayStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "DECLINED"
+  | "SUGGESTED"
+  /** Was approved, but every match on it was postponed: pitch is free again. */
+  | "RELEASED";
 export type TournamentTeamStatus =
   | "FORMING"
   | "READY"
@@ -150,6 +156,63 @@ export interface Fixture {
   /** Kick-off − 30 minutes: team sheets lock then. */
   lineupDueAt: string;
   lineupStatus: Record<TeamSide, LineupStatus>;
+  /** Set once the organiser moved it to another day. slotStart is always
+   * the new time; from stays the first kick-off if moved again. */
+  postponed?: FixturePostponed | null;
+}
+
+export interface FixturePostponed {
+  /** The original kick-off (ISO). */
+  from: string;
+  /** When it was postponed. */
+  at: string;
+  reason: string | null;
+}
+
+// ─── Postpone (POST /tournaments/:id/postpone) ─────────────────────────────
+
+/** Send exactly one of fromDate (a whole day) or matchIds (picked ones). */
+export interface PostponeInput {
+  /** YYYY-MM-DD, Lagos time: every SCHEDULED match that day. */
+  fromDate?: string;
+  /** 1–200 SCHEDULED matches. */
+  matchIds?: string[];
+  /** YYYY-MM-DD */
+  toDate: string;
+  /** HH:mm: moved matches take the earliest free slots from here. */
+  startTime: string;
+  /** HH:mm; only needed when toDate isn't already one of the pitch's days. */
+  mustFinishBy?: string;
+  /** ≤ 200 chars, shown on the fixtures. */
+  reason?: string;
+}
+
+export interface PostponeResult {
+  moved: {
+    matchId: string;
+    label: string;
+    from: string;
+    slotStart: string;
+    slotEnd: string;
+  }[];
+  /** The day added to a pitch's booking, if toDate wasn't one of its days. */
+  newDay: {
+    bookingId: string;
+    pitchName: string;
+    date: string;
+    startTime: string;
+    mustFinishBy: string;
+  } | null;
+  /** Days left with no match on that pitch: given back to the owner. */
+  releasedDays: { bookingId: string; pitchName: string; date: string }[];
+  /** Guest referees of moved matches: someone has to call them. */
+  callReferees: {
+    name: string;
+    phone: string;
+    pitchName: string;
+    /** Whose phone they referee on, who was asked to pass it on. */
+    relayedTo: { userId: string; name: string } | null;
+  }[];
 }
 
 // ─── Team sheets (lineups) ─────────────────────────────────────────────────
@@ -216,6 +279,9 @@ export interface PendingLineup {
 /** SUB: a rolling sub while live. SWAP: a no-show swap before kick-off. */
 export type SubstitutionKind = "SUB" | "SWAP";
 
+/** Optional: why a player went off (a sub, or a no-show swap). */
+export type SubReason = "INJURY" | "TACTICAL";
+
 export interface Substitution {
   eventId: string;
   kind: SubstitutionKind;
@@ -223,6 +289,8 @@ export interface Substitution {
   /** User ids; names are in teamOne/teamTwo.players. */
   off: string;
   on: string;
+  /** Why they went off, if the referee said. */
+  reason?: SubReason;
   /** The undo's eventId, when taken back. */
   undoneBy?: string;
   recordedByUser: string;
@@ -640,6 +708,7 @@ export type TournamentEventType =
   | "standings.updated"
   | "bracket.updated"
   | "schedule.shifted"
+  | "schedule.postponed"
   | "awards.updated"
   | "lineup.updated"
   | "lineups.locked";

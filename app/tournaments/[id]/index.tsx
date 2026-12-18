@@ -132,6 +132,7 @@ export default function TournamentDetails() {
     if (
       event === "match.updated" ||
       event === "schedule.shifted" ||
+      event === "schedule.postponed" ||
       event === "lineup.updated" ||
       event === "lineups.locked"
     )
@@ -145,6 +146,12 @@ export default function TournamentDetails() {
         type: "info",
         text1: "The schedule moved",
         text2: "Check your next match time.",
+      });
+    if (event === "schedule.postponed")
+      Toast.show({
+        type: "info",
+        text1: "Matches were postponed",
+        text2: "Check Fixtures for the new day and time.",
       });
   });
 
@@ -168,6 +175,11 @@ export default function TournamentDetails() {
   const open = t.status === "OPEN";
   const organiser = !!t.isOrganiser;
   const list = fixtures?.fixtures ?? t.fixtures ?? [];
+  // Organiser, once the schedule is out: move unplayed matches to another day.
+  const canPostpone =
+    organiser &&
+    (t.status === "SCHEDULED" || t.status === "LIVE") &&
+    list.some((f) => f.status === "SCHEDULED");
   const tables = standings ?? t.standings ?? [];
 
   const lines = open
@@ -339,11 +351,20 @@ export default function TournamentDetails() {
       )}
       {current === "Fixtures" &&
         (list.length ? (
-          <FixtureList
-            fixtures={list}
-            onPress={openMatch}
-            note={`${t.matchLengthMin}-min matches · ${t.changeoverMin}-min changeover${t.format === "LEAGUE" ? "" : " · knockout draws go to penalties"}`}
-          />
+          <>
+            <FixtureList
+              fixtures={list}
+              onPress={openMatch}
+              note={`${t.matchLengthMin}-min matches · ${t.changeoverMin}-min changeover${t.format === "LEAGUE" ? "" : " · knockout draws go to penalties"}`}
+            />
+            {canPostpone && (
+              <Outline
+                title="Postpone matches"
+                onPress={() => router.push(`/tournaments/${id}/postpone`)}
+                style={{ marginTop: px(28) }}
+              />
+            )}
+          </>
         ) : (
           <Empty text="Fixtures come out once entries close and teams are confirmed." />
         ))}

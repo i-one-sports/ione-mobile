@@ -41,6 +41,8 @@ const LABEL: Record<PitchDayStatus, string> = {
   APPROVED: "APPROVED",
   DECLINED: "DECLINED",
   SUGGESTED: "NEW HOURS",
+  // Only after a postpone, so not seen while waiting for approval.
+  RELEASED: "RELEASED",
 };
 
 // Organiser, while PENDING_PITCH_APPROVAL: each pitch's days as the owners

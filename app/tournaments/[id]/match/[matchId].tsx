@@ -14,6 +14,8 @@ import {
   firstName,
   SheetPlayer,
   SubstitutionSheet,
+  SubsList,
+  SubRow,
   toSheetPlayer,
 } from "@/components/tournaments/Lineup";
 import {
@@ -47,6 +49,7 @@ import { isSubTap, setDropped } from "@/redux/reducers/recordingQueue";
 import {
   FixtureStage,
   PublicUser,
+  SubReason,
   TeamSide,
 } from "@/components/typings/tournament";
 import useTournamentStream from "@/hooks/useTournamentStream";
@@ -318,6 +321,22 @@ export default function TournamentMatch() {
       ) ?? live?.[side]?.players.find((x) => x._id === pid);
     return p ? toSheetPlayer(p) : { _id: pid, name: "Player", position: "" };
   };
+  // The record of changes, newest first, for the Subs list.
+  const subRows: SubRow[] = changes
+    .map((ch, i) => ({
+      key: `${i}-${ch.team}-${ch.off}-${ch.on}`,
+      minute: ch.at
+        ? `${Math.max(1, Math.ceil((new Date(ch.at).getTime() - startedAtMs) / 60000))}'`
+        : null,
+      team: nameOf(ch.team),
+      kind: ch.kind,
+      on: firstName(personOf(ch.team, ch.on).name),
+      off: firstName(personOf(ch.team, ch.off).name),
+      reason: ch.reason,
+      undone: !!ch.undoneBy,
+    }))
+    .reverse();
+
   const subLabel = (side: TeamSide) => {
     const last = lastSubOf(side, changes);
     return last
@@ -519,7 +538,12 @@ export default function TournamentMatch() {
     !!mySide &&
     view.lineupStatus?.[mySide] !== "FINAL" &&
     new Date(view.lineupDueAt).getTime() > Date.now();
-  const sub = (side: TeamSide, off: SheetPlayer, on: SheetPlayer) =>
+  const sub = (
+    side: TeamSide,
+    off: SheetPlayer,
+    on: SheetPlayer,
+    reason?: SubReason,
+  ) =>
     dispatch(
       queueTap({
         matchId,
@@ -528,7 +552,8 @@ export default function TournamentMatch() {
         team: side,
         off: off._id,
         on: on._id,
-        label: `Sub · ${firstName(on.name)} on, ${firstName(off.name)} off (${nameOf(side)})`,
+        reason,
+        label: `Sub · ${firstName(on.name)} on, ${firstName(off.name)} off${reason === "INJURY" ? " injured" : ""} (${nameOf(side)})`,
       }),
     );
   const undoSub = (side: TeamSide) =>
@@ -543,7 +568,12 @@ export default function TournamentMatch() {
     );
   // Before kick-off: one deliberate tap, sent straight away (the queue
   // reloads a match by starting it).
-  const swap = (side: TeamSide, off: SheetPlayer, on: SheetPlayer) =>
+  const swap = (
+    side: TeamSide,
+    off: SheetPlayer,
+    on: SheetPlayer,
+    reason?: SubReason,
+  ) =>
     dispatch(
       swapNoShow({
         matchId,
@@ -551,6 +581,7 @@ export default function TournamentMatch() {
         eventId: newEventId(),
         off: off._id,
         on: on._id,
+        ...(reason && { reason }),
       }),
     )
       .unwrap()
@@ -725,6 +756,9 @@ export default function TournamentMatch() {
           </>
         )}
 
+      {/* The referee's record of subs and swaps (only their phone has it). */}
+      {recorder && teamsKnown && <SubsList rows={subRows} />}
+
       {/* Team sheets: the captain picks theirs; everyone can see both. */}
       {teamsKnown && captainHere && sheetOpen && (
         <Solid
@@ -820,6 +854,22 @@ export default function TournamentMatch() {
           }
         />
       )}
+      {organiser &&
+        status === "SCHEDULED" &&
+        (t.status === "SCHEDULED" || t.status === "LIVE") && (
+          <T
+            s={27}
+            w="600"
+            c={c.gDeep}
+            accessibilityRole="button"
+            onPress={() =>
+              router.push(`/tournaments/${id}/postpone?matchId=${matchId}`)
+            }
+            style={{ textAlign: "center", marginTop: px(30) }}
+          >
+            Postpone to another day
+          </T>
+        )}
 
       {recorder && status === "FINISHED" && (
         <Solid
@@ -859,8 +909,10 @@ export default function TournamentMatch() {
           lastSub={status === "LIVE" ? subLabel(subSide) : undefined}
           onUndo={() => undoSub(subSide)}
           onClose={() => setSubSide(null)}
-          onConfirm={(off, on) =>
-            status === "LIVE" ? sub(subSide, off, on) : swap(subSide, off, on)
+          onConfirm={(off, on, reason) =>
+            status === "LIVE"
+              ? sub(subSide, off, on, reason)
+              : swap(subSide, off, on, reason)
           }
         />
       )}

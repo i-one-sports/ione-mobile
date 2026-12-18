@@ -11,7 +11,7 @@ import {
   Solid,
   T,
 } from "@/components/tournaments/ui";
-import { LineupPlayer } from "@/components/typings/tournament";
+import { LineupPlayer, SubReason } from "@/components/typings/tournament";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import { initials, personName } from "@/utils/tournament";
 
@@ -438,6 +438,11 @@ export function PlayerLine({
 /** LU06 · The referee swaps a player. "sub" (live): rolling subs, whoever
  * goes off can come back on. "swap" (before kick-off, sheets locked): a
  * starter who didn't turn up goes to the bench and a sub starts. */
+const REASONS: { value: SubReason; label: string }[] = [
+  { value: "INJURY", label: "Injury" },
+  { value: "TACTICAL", label: "Tactical" },
+];
+
 export function SubstitutionSheet({
   visible,
   team,
@@ -456,7 +461,7 @@ export function SubstitutionSheet({
   onPitch: SheetPlayer[];
   bench: SheetPlayer[];
   onClose: () => void;
-  onConfirm: (off: SheetPlayer, on: SheetPlayer) => void;
+  onConfirm: (off: SheetPlayer, on: SheetPlayer, reason?: SubReason) => void;
   mode?: "sub" | "swap";
   /** "Ada on · Ese off": the sub "Undo last sub" takes back. */
   lastSub?: string;
@@ -466,9 +471,11 @@ export function SubstitutionSheet({
   const c = useTournamentColors();
   const [off, setOff] = useState<SheetPlayer | null>(null);
   const [on, setOn] = useState<SheetPlayer | null>(null);
+  const [reason, setReason] = useState<SubReason | undefined>();
   const close = () => {
     setOff(null);
     setOn(null);
+    setReason(undefined);
     onClose();
   };
   const column = (
@@ -540,6 +547,41 @@ export function SubstitutionSheet({
           c.mint,
         )}
       </View>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: px(16),
+          marginTop: px(26),
+        }}
+      >
+        <T s={23} c={c.sub}>
+          Why? (optional)
+        </T>
+        {REASONS.map((x) => {
+          const sel = reason === x.value;
+          return (
+            <TouchableOpacity
+              key={x.value}
+              onPress={() => setReason(sel ? undefined : x.value)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: sel }}
+              style={{
+                borderWidth: px(3),
+                borderColor: sel ? c.gDeep : c.line,
+                backgroundColor: sel ? c.mint : c.card,
+                borderRadius: 99,
+                paddingHorizontal: px(26),
+                paddingVertical: px(10),
+              }}
+            >
+              <T s={24} w={sel ? "600" : "400"}>
+                {x.label}
+              </T>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
       <Note top={22}>
         {swap
           ? "The team sheet changes: they go to the bench and don't get the match on their record unless they come on."
@@ -575,12 +617,100 @@ export function SubstitutionSheet({
             disabled={!off || !on}
             onPress={() => {
               if (!off || !on) return;
-              onConfirm(off, on);
+              onConfirm(off, on, reason);
               close();
             }}
           />
         }
       />
     </Sheet>
+  );
+}
+
+export interface SubRow {
+  key: string;
+  /** "12'"; null while still sending from this phone. */
+  minute: string | null;
+  team: string;
+  kind: "SUB" | "SWAP";
+  on: string;
+  off: string;
+  reason?: SubReason;
+  undone: boolean;
+}
+
+/** The referee's record of changes: who came on and off, when and why. */
+export function SubsList({ rows }: { rows: SubRow[] }) {
+  const c = useTournamentColors();
+  if (!rows.length) return null;
+  return (
+    <View style={{ marginTop: px(36) }}>
+      <T s={29} w="600" style={{ marginBottom: px(10) }}>
+        Subs
+      </T>
+      {rows.map((r) => (
+        <View
+          key={r.key}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: px(20),
+            paddingVertical: px(18),
+            borderBottomWidth: px(2),
+            borderBottomColor: c.line,
+            opacity: r.undone ? 0.55 : 1,
+          }}
+        >
+          <T s={25} w="600" c={c.sub} style={{ width: px(70) }}>
+            {r.kind === "SWAP" ? "KO" : (r.minute ?? "…")}
+          </T>
+          <View style={{ flex: 1, gap: px(4) }}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: px(10),
+              }}
+            >
+              <Feather name="arrow-up" size={px(26)} color={c.gDeep} />
+              <T
+                s={27}
+                w="600"
+                numberOfLines={1}
+                style={{
+                  flexShrink: 1,
+                  textDecorationLine: r.undone ? "line-through" : "none",
+                }}
+              >
+                {r.on}
+              </T>
+              <Feather name="arrow-down" size={px(26)} color={c.red} />
+              <T
+                s={27}
+                numberOfLines={1}
+                style={{
+                  flexShrink: 1,
+                  textDecorationLine: r.undone ? "line-through" : "none",
+                }}
+              >
+                {r.off}
+              </T>
+            </View>
+            <T s={22} c={c.sub} numberOfLines={1}>
+              {[
+                r.team,
+                r.kind === "SWAP" && "didn't turn up",
+                r.reason === "INJURY" && "injury",
+                r.reason === "TACTICAL" && "tactical",
+                r.undone && "undone",
+                r.minute === null && r.kind === "SUB" && "sending…",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </T>
+          </View>
+        </View>
+      ))}
+    </View>
   );
 }

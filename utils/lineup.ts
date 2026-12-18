@@ -6,7 +6,12 @@ import { QueuedTap } from "@/redux/reducers/recordingQueue";
 // is right while subs are still queued. A swap rewrites the sheet itself,
 // so only SUBs are replayed on the starters.
 
-type Change = Pick<Substitution, "kind" | "team" | "off" | "on" | "undoneBy">;
+export type Change = Pick<
+  Substitution,
+  "kind" | "team" | "off" | "on" | "undoneBy"
+> &
+  /** No `at` yet: still queued on this phone. */
+  Partial<Pick<Substitution, "reason" | "at">>;
 
 const live = (side: TeamSide, changes: Change[]) =>
   changes.filter((c) => c.team === side && c.kind === "SUB" && !c.undoneBy);
@@ -14,12 +19,21 @@ const live = (side: TeamSide, changes: Change[]) =>
 /** The server's substitutions with this phone's queued subs and undos on top. */
 export function withQueued(
   changes: Change[],
-  queued: Pick<QueuedTap, "kind" | "team" | "off" | "on" | "eventId">[],
+  queued: Pick<
+    QueuedTap,
+    "kind" | "team" | "off" | "on" | "eventId" | "reason"
+  >[],
 ): Change[] {
   const out = changes.map((c) => ({ ...c }));
   for (const tap of queued) {
     if (tap.kind === "SUB" && tap.off && tap.on)
-      out.push({ kind: "SUB", team: tap.team, off: tap.off, on: tap.on });
+      out.push({
+        kind: "SUB",
+        team: tap.team,
+        off: tap.off,
+        on: tap.on,
+        reason: tap.reason,
+      });
     if (tap.kind === "SUB_UNDO") {
       const last = [...out]
         .reverse()
