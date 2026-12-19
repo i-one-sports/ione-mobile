@@ -22,6 +22,7 @@ import { getSessionVote } from "@/api/votesThunk";
 import { clearVoteState } from "@/redux/reducers/votes";
 import { formatShort } from "@/utils/vote";
 import { useAppDispatch, useAppSelector } from "@/redux/store";
+import { useBrowseLocation } from "@/hooks/useBrowseLocation";
 import { useRequireSignIn } from "@/components/guest/SignInPrompt";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
@@ -153,6 +154,7 @@ export default function JoinSession() {
   const [activeView, setActiveView] = useState<"squad" | "lineups">("squad");
   const [refreshing, setRefreshing] = useState(false);
   const dispatch = useAppDispatch();
+  const area = useBrowseLocation({ ask: false });
 
   // params only carries the sessionId + static display data (for the initial render skeleton)
   const params = useLocalSearchParams<{
@@ -495,9 +497,8 @@ export default function JoinSession() {
         // Re-fetch the session so member list + payment status reflect server state
         dispatch(getSession(sessionId));
         // Keep the sessions list fresh when user navigates back
-        if (user?.location?.coordinates) {
-          const [lat, lng] = user.location.coordinates;
-          dispatch(allSessions({ lat, lng }));
+        if (area.ready) {
+          dispatch(allSessions({ lat: area.lat, lng: area.lng }));
         }
       })
       .catch((err) => {
@@ -542,9 +543,8 @@ export default function JoinSession() {
       .unwrap()
       .then(() => {
         dispatch(getSession(sessionId));
-        if (user?.location?.coordinates) {
-          const [lat, lng] = user.location.coordinates;
-          dispatch(allSessions({ lat, lng }));
+        if (area.ready) {
+          dispatch(allSessions({ lat: area.lat, lng: area.lng }));
         }
       })
       .catch((err) => {
@@ -558,9 +558,8 @@ export default function JoinSession() {
       .unwrap()
       .then(() => {
         dispatch(getSession(sessionId));
-        if (user?.location?.coordinates) {
-          const [lat, lng] = user.location.coordinates;
-          dispatch(allSessions({ lat, lng }));
+        if (area.ready) {
+          dispatch(allSessions({ lat: area.lat, lng: area.lng }));
         }
       })
       .catch((err) => {
@@ -574,9 +573,8 @@ export default function JoinSession() {
       .unwrap()
       .then(() => {
         dispatch(getSession(sessionId));
-        if (user?.location?.coordinates) {
-          const [lat, lng] = user.location.coordinates;
-          dispatch(allSessions({ lat, lng }));
+        if (area.ready) {
+          dispatch(allSessions({ lat: area.lat, lng: area.lng }));
         }
       })
       .catch((err) => {

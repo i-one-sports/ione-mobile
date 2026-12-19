@@ -11,7 +11,6 @@ import {
 import * as Yup from "yup";
 import { register, uploadAvatar } from "@/api/authThunks";
 import * as ImagePicker from "expo-image-picker";
-import GeolocationComponent from "@/components/GeoLocation";
 import InputField from "@/components/InputField";
 import SafeAreaScreen from "@/components/SafeAreaScreen";
 import { ThemedText } from "@/components/ThemedText";
@@ -39,9 +38,6 @@ export default function SignUp() {
   const [loading, setLoading] = React.useState(false);
   const [acceptedTerms, setAcceptedTerms] = React.useState(false);
   const [newsletter, setNewsletter] = React.useState(false);
-  const [coordinates, setCoordinates] = React.useState<[number, number]>([
-    0, 0,
-  ]);
   const router = useRouter();
   const [avatarUri, setAvatarUri] = React.useState<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = React.useState(false);
@@ -145,14 +141,6 @@ export default function SignUp() {
       });
       return;
     }
-    if (coordinates[0] === 0 && coordinates[1] === 0) {
-      Toast.show({
-        type: "error",
-        text1: "Error",
-        text2: "Please get your location coordinates first",
-      });
-      return;
-    }
     setLoading(true);
     // Leave out optional fields the player skipped: the server checks any
     // phoneNumber / dateOfBirth it receives, so "" would be rejected.
@@ -163,7 +151,6 @@ export default function SignUp() {
         phoneNumber: phoneNumber || undefined,
         dateOfBirth: values.dateOfBirth || undefined,
         isOwner,
-        location: { type: "Point", coordinates },
         height: Number(values.height),
       } as any),
     )
@@ -396,15 +383,6 @@ export default function SignUp() {
                         ? errors.dateOfBirth
                         : ""
                     }
-                  />
-                </SectionCard>
-
-                {/* Location: map coordinates only (to find nearby sessions).
-                    No street address is asked for at sign-up. */}
-                <SectionCard title="Location">
-                  <GeolocationComponent
-                    setCoordinates={setCoordinates}
-                    label="Detect Location"
                   />
                 </SectionCard>
 

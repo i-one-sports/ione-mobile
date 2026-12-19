@@ -4,6 +4,7 @@ import { Feather } from "@expo/vector-icons";
 import { nearByLocation } from "@/api/sessions";
 import { TournamentCreateForm } from "@/components/typings/tournament";
 import { useAppDispatch, useAppSelector } from "@/redux/store";
+import { useBrowseLocation } from "@/hooks/useBrowseLocation";
 import { px, useTournamentColors } from "@/constants/tournamentTheme";
 import { formatDistance } from "@/utils/distance";
 import { naira } from "@/utils/tournament";
@@ -45,15 +46,13 @@ export default function PitchPicker({
 }) {
   const c = useTournamentColors();
   const dispatch = useAppDispatch();
-  const user = useAppSelector((s) => s.auth.user);
+  const area = useBrowseLocation();
   const { pitches: nearby, loadingPitches } = useAppSelector((s) => s.sessions);
 
-  const coords = user?.location?.coordinates;
   useEffect(() => {
-    if (!coords) return;
-    const [lat, lng] = coords;
-    dispatch(nearByLocation({ lat, lng }));
-  }, [dispatch, coords]);
+    if (!area.ready) return;
+    dispatch(nearByLocation({ lat: area.lat, lng: area.lng }));
+  }, [dispatch, area.ready, area.lat, area.lng]);
 
   const list = ((nearby as any[]) ?? [])
     .filter((p) => p?._id && p?.name)
@@ -63,9 +62,7 @@ export default function PitchPicker({
   return (
     <>
       <Section title={`Pitches on i-One · ${city}`} />
-      {!coords ? (
-        <Note top={0}>Add your location in your profile to see pitches.</Note>
-      ) : loadingPitches && !list.length ? (
+      {(loadingPitches || !area.ready) && !list.length ? (
         <ActivityIndicator color={c.g} />
       ) : !list.length ? (
         <Note top={0}>{`No pitches near you in ${city} yet.`}</Note>

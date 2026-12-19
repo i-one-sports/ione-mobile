@@ -26,6 +26,7 @@ import CurrentSessionCard from "@/components/sessions/CurrentSessionCard";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRequireSignIn } from "@/components/guest/SignInPrompt";
+import { useBrowseLocation } from "@/hooks/useBrowseLocation";
 import {
   RefreshControl,
   ScrollView,
@@ -58,21 +59,16 @@ export default function SessionsScreen({
 
   const dispatch = useAppDispatch();
   const { user, isAuthenticated } = useAppSelector((s) => s.auth);
-  // Guests browse around Home's location (or Lagos). /sessions/my-current
-  // needs an account, so it's only loaded when signed in.
+  // /sessions/my-current needs an account, so it's only loaded when signed in.
   const isGuest = !isAuthenticated;
-  const guest = useAppSelector((s) => s.guest);
+  const area = useBrowseLocation();
   const requireSignIn = useRequireSignIn();
   const loadSessions = useCallback(() => {
-    if (isGuest) {
-      return Promise.all([
-        dispatch(allSessions({ lat: guest.lat, lng: guest.lng })),
-      ]);
-    }
-    if (!user?.location?.coordinates) return Promise.resolve([]);
-    const [lat, lng] = user.location.coordinates;
-    return Promise.all([dispatch(allSessions({ lat, lng }))]);
-  }, [dispatch, isGuest, guest.lat, guest.lng, user]);
+    if (!area.ready) return Promise.resolve([]);
+    return Promise.all([
+      dispatch(allSessions({ lat: area.lat, lng: area.lng })),
+    ]);
+  }, [dispatch, area.ready, area.lat, area.lng]);
   const { all, loadingAll, errorAll, myCurrentSession } = useAppSelector(
     (s) => s.sessions,
   );

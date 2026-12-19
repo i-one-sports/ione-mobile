@@ -27,6 +27,7 @@ import {
 } from "react-native";
 import ActionBanner from "@/components/ActionBanner";
 import { locateGuest } from "@/api/guestThunks";
+import { useBrowseLocation } from "@/hooks/useBrowseLocation";
 import { useRequireSignIn } from "@/components/guest/SignInPrompt";
 
 export default function HomeScreen() {
@@ -36,7 +37,7 @@ export default function HomeScreen() {
   const { user, isAuthenticated } = useAppSelector((state) => state.auth);
   // Signed out: browse read-only around the phone's location (or Lagos).
   const isGuest = !isAuthenticated;
-  const guest = useAppSelector((state) => state.guest);
+  const area = useBrowseLocation();
   const requireSignIn = useRequireSignIn();
   const {
     pitches,
@@ -115,32 +116,13 @@ export default function HomeScreen() {
     searchQuery.trim().length > 0 &&
     (loadingRegisteredLocations || searchResults.length > 0);
 
-  // Guests: ask for the phone's location once, when Home (nearby pitches)
-  // opens. Refusing falls back to Lagos, not an error.
+  // Pitches near the player (see useBrowseLocation): the phone's location is
+  // asked for here, the first time it's needed, not at sign-up.
   useEffect(() => {
-    if (isGuest && guest.source == null && !guest.locating)
-      dispatch(locateGuest());
-  }, [dispatch, isGuest, guest.source, guest.locating]);
-
-  useEffect(() => {
-    if (!isGuest || guest.source == null) return;
-    dispatch(nearBy({ lat: guest.lat, lng: guest.lng }));
-    dispatch(nearByLocation({ lat: guest.lat, lng: guest.lng }));
-  }, [dispatch, isGuest, guest.source, guest.lat, guest.lng]);
-
-  useEffect(() => {
-    if (isGuest || !user?.location?.coordinates) return;
-    const [lat, lng] = user.location.coordinates;
-    dispatch(nearBy({ lat, lng }));
-    // dispatch(
-    //   nearBy({
-    //     lat: 4.094,
-    //     lng: 6.41222,
-    //   }),
-    // );
-    dispatch(nearByLocation({ lat, lng }));
-    // dispatch(nearByLocation({ lat: 6.45306, lng: 3.42158 }));
-  }, [dispatch, user, isGuest]);
+    if (!area.ready) return;
+    dispatch(nearBy({ lat: area.lat, lng: area.lng }));
+    dispatch(nearByLocation({ lat: area.lat, lng: area.lng }));
+  }, [dispatch, area.ready, area.lat, area.lng]);
 
   // lng=6.41222&lat=4.094
   //   console.log("[HomeScreen] pitches:", pitches);
@@ -387,7 +369,7 @@ export default function HomeScreen() {
             </TouchableOpacity>
           </View>
 
-          {isGuest && guest.source === "default" && (
+          {area.isDefault && (
             <View
               style={{
                 flexDirection: "row",
@@ -418,7 +400,7 @@ export default function HomeScreen() {
             </View>
           )}
 
-          {loadingPitches || (isGuest && guest.locating) ? (
+          {loadingPitches || area.locating ? (
             <ShimmerCarousel />
           ) : formattedPitches.length === 0 ? (
             <View
